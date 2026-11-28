@@ -1,0 +1,111 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "rack/lint"
+require "rack/mock"
+
+describe "Detailed healthcheck access" do
+  let(:configuration) { Rack::Healthcheck::Configuration.new }
+  let(:fallback) { ->(_env) { [200, { "content-type" => "text/plain" }, ["host app"]] } }
+  let(:mount) { nil }
+  let(:request) { Rack::MockRequest.new(Rack::Lint.new(Rack::Healthcheck::Middleware.new(fallback, mount))) }
+  let(:checker) { double(run: nil, keep_in_pool?: true, to_hash: { name: "dependency", status: true }) }
+
+  before do
+    allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
+    configuration.checks = [checker]
+  end
+
+  { "default" => nil, "custom" => "/internal/status" }.each do |name, base|
+    describe "the unconfigured #{name} mount" do
+      let(:mount) { base }
+
+      it "returns a generic 404 without reaching the host or running probes" do
+        response = request.get("#{base || '/healthcheck'}/complete")
+
+        expect(response.status).to eq(404)
+        expect(response.body).to eq("Not Found")
+        expect(response["www-authenticate"]).to be_nil
+        expect(response["cache-control"]).to eq("no-store")
+        expect(checker).not_to have_received(:run)
+      end
+    end
+  end
+
+  it "disables an existing configuration if it is replaced by partial credentials" do
+    configuration.configure_complete_auth(username: "monitor", password: "example-password")
+    configuration.configure_complete_auth(username: "monitor")
+    expect(checker).not_to receive(:run)
+
+    response = request.get("/healthcheck/complete", "HTTP_AUTHORIZATION" => basic("monitor:example-password"))
+
+    expect(response.status).to eq(404)
+    expect(response.body).to eq("Not Found")
+  end
+
+  {
+    "blank password" => { password: " " },
+    "non-string password" => { password: true },
+    "control in password" => { password: "fake\rsecret" },
+    "colon in username" => { username: "fake:monitor" },
+    "unknown option" => { unexpected: "fake-secret" }
+  }.each do |description, invalid_options|
+    it "disables access for #{description} without reflecting configuration" do
+      options = { username: "monitor", password: "example-password" }
+      configuration.configure_complete_auth(**options)
+      expect { configuration.configure_complete_auth(**options, **invalid_options) }.not_to raise_error
+
+      response = request.get("/healthcheck/complete", "HTTP_AUTHORIZATION" => basic("monitor:example-password"))
+
+      expect(response.status).to eq(404)
+      expect(response.body).to eq("Not Found")
+      expect(checker).not_to have_received(:run)
+    end
+  end
+
+  def basic(credentials)
+    "Basic #{[credentials].pack('m0')}"
+  end
+
+  describe "a custom mount with valid configuration" do
+    let(:mount) { "/internal/status" }
+    let(:path) { "#{mount}/complete" }
+
+    before do
+      configuration.configure_complete_auth(username: "monitor", password: "example:password!")
+    end
+
+    valid_token = ["monitor:example:password!"].pack("m0")
+    {
+      "missing" => nil,
+      "wrong password" => "Basic #{['monitor:wrong'].pack('m0')}",
+      "wrong username" => "Basic #{['wrong:example:password!'].pack('m0')}",
+      "missing separator" => "Basic #{['monitor'].pack('m0')}",
+      "non-Basic" => "Bearer token",
+      "invalid Base64" => "Basic %#{valid_token}",
+      "missing padding" => "Basic #{valid_token.delete_suffix('=')}",
+      "noncanonical padding bits" => "Basic #{valid_token.sub(/Q==\z/, 'R==')}",
+      "duplicate" => "Basic #{valid_token}, Basic #{valid_token}",
+      "trailing whitespace" => "Basic #{valid_token} "
+    }.each do |description, header|
+      it "challenges requests with #{description} credentials without running probes" do
+        options = header ? { "HTTP_AUTHORIZATION" => header } : {}
+
+        response = request.get(path, options)
+
+        expect(checker).not_to have_received(:run)
+        expect(response.status).to eq(401)
+        expect(response["www-authenticate"]).to eq('Basic realm="Healthcheck"')
+        expect(response["cache-control"]).to eq("no-store")
+      end
+    end
+
+    it "accepts valid credentials with a colon in the password and a case-insensitive scheme" do
+      response = request.get(path, "HTTP_AUTHORIZATION" => basic("monitor:example:password!").sub("Basic", "bAsIc"))
+
+      expect(response.status).to eq(200)
+      expect(response["cache-control"]).to eq("no-store")
+      expect(checker).to have_received(:run).once
+    end
+  end
+end

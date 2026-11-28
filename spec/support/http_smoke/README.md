@@ -17,6 +17,8 @@ gem, not the checkout or an installed copy. The gem is built once per run. Serve
 processes are stopped after each example and temporary files after the run.
 
 The same HTTP assertions check application traffic, 404 fallthrough, GET
-liveness, and the healthy JSON response from one app-owned, manually
-configured check. No Redis, Valkey, or other backing service is needed.
+liveness, a Basic Auth challenge for unauthenticated diagnostics, and the
+authenticated JSON response from one app-owned, manually configured check.
+The fixture credentials are for loopback testing only. No Redis, Valkey, or
+other backing service is needed.
 The ordinary `bundle exec rspec` run does not boot the fixture apps.

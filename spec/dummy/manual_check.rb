@@ -21,4 +21,5 @@ Rack::Healthcheck.configure do |config|
   config.app_name = "fixture"
   config.app_version = "1"
   config.checks = [FixtureCheck.new]
+  config.configure_complete_auth(username: "fixture-monitor", password: "fixture-password")
 end

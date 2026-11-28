@@ -24,7 +24,8 @@ module Rack
     module Actions
       class Complete < Base
         REQUEST_LOCK = Mutex.new
-        private_constant :REQUEST_LOCK
+        PUBLIC_FIELDS = %i[name type status optional time].flat_map { |key| [key, key.to_s.freeze] }.freeze
+        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS
 
         def get
           # Checks share mutable state. Keep the lock until the response has been serialized.
@@ -45,7 +46,7 @@ module Rack
           status = true
           Rack::Healthcheck.configuration.checks.each do |check|
             status = status == true && check.keep_in_pool?
-            results << check.to_hash
+            results << public_result(check.to_hash)
           end
 
           {
@@ -54,6 +55,12 @@ module Rack
             version: Rack::Healthcheck.configuration.app_version,
             checks: results
           }
+        end
+
+        def public_result(result)
+          result.slice(*PUBLIC_FIELDS).tap do |fields|
+            fields[:details] = "[redacted]" if result[:details] || result["details"]
+          end
         end
 
         def perform

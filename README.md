@@ -13,7 +13,7 @@ Rack middleware that exposes lightweight health endpoints and detailed dependenc
 - Ruby 3.4.12 or newer.
 - Add and load the client gems for the checks you configure. They are not runtime dependencies of `rack-healthcheck`.
 
-A built-in check that raises an error reports `status: false` and includes the first line of the error in `details`.
+A built-in check that raises an error reports `status: false`. Its Ruby check object still exposes its local `details`; the HTTP response does not expose the error text.
 
 ## Installation
 
@@ -87,14 +87,31 @@ Rack::Healthcheck.configure do |config|
 end
 ```
 
-`app_name` and `app_version` are included in the detailed response. `checks` should be an array; when omitted, the detailed endpoint returns an empty `checks` array.
+`app_name` and `app_version` are included in authenticated detailed responses. `checks` should be an array; when omitted, the detailed endpoint returns an empty `checks` array after authentication.
+
+### Enable detailed diagnostics
+
+`GET /healthcheck/complete` is disabled by default, including at custom mounts. To enable it, explicitly configure a dedicated HTTP Basic Auth credential pair during application initialization:
+
+```ruby
+Rack::Healthcheck.configure do |config|
+  config.configure_complete_auth(
+    username: ENV["HEALTHCHECK_USERNAME"],
+    password: ENV["HEALTHCHECK_PASSWORD"]
+  )
+end
+```
+
+The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing, invalid, or partial configuration leaves the detailed route disabled; there is no unauthenticated opt-out. The credential pair applies to all mounts in the process.
+
+**Migration:** Move unauthenticated liveness monitors to `GET /healthcheck`. If a monitor needs dependency status, provision a strong, unique password and configure the monitor to send Basic Auth over HTTPS before switching it to the protected detailed route. Basic Auth encodes credentials; it does not encrypt them ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). Enforce TLS at ingress and protect the proxy-to-app hop (use TLS on untrusted links). Restrict the detailed route to authorized monitoring clients, forward the `Authorization` header, and exclude it from logs and caches. Verify the unauthenticated and authenticated responses through the deployed ingress before relying on the monitor. These settings are deployment responsibilities; the middleware does not enforce HTTPS itself.
 
 ### Check Options
 
 Every check has a display name. Most checks also accept:
 
 - `optional`: defaults to `false`. An optional check still runs and reports its own result, but its failure does not make `/healthcheck/complete` unhealthy.
-- `url`: connection configuration or display metadata, depending on the check. Embedded `user:password@` credentials are filtered from responses.
+- `url`: connection configuration or local metadata, depending on the check. It is not included in the HTTP response.
 
 Common integrations are:
 
@@ -117,11 +134,11 @@ The default mount path exposes two exact routes:
 | Route | Methods | Response |
 | --- | --- | --- |
 | `/healthcheck` | `GET`, `POST`, `DELETE` | HTTP 200 with plain-text `LIVE` or `DEAD` |
-| `/healthcheck/complete` | `GET` | HTTP 200 when all required checks pass; otherwise HTTP 503 with JSON details |
+| `/healthcheck/complete` | `GET` | HTTP 404 when disabled, 401 with a Basic challenge when credentials are missing or invalid, or authenticated JSON (200 if all required checks pass, 503 otherwise) |
 
 `GET /healthcheck` returns the current load-balancer state without running dependency checks. `POST` changes the state to `LIVE`, and `DELETE` changes it to `DEAD`. The state is kept in memory per process, so with a multi-process server (Puma cluster, Unicorn) `POST` and `DELETE` only affect the worker that handled the request. These routes are not authenticated; restrict them at the proxy or network level.
 
-`GET /healthcheck/complete` runs configured checks concurrently and returns application metadata and each result. Detailed requests in the same process run one at a time, even across mounts, so one request cannot overwrite another's check results. If a detailed request is interrupted, the next one still waits for its running checks to finish. The lightweight `/healthcheck` route does not wait for detailed requests.
+`GET /healthcheck/complete` does not run probes until authentication succeeds. Authenticated requests run configured checks concurrently and return application metadata and each result. Detailed requests in the same process run one at a time, even across mounts, so one request cannot overwrite another's check results. If a detailed request is interrupted, the next one still waits for its running checks to finish. The lightweight `/healthcheck` route does not wait for detailed requests. Detailed responses include `Cache-Control: no-store`; an unexpected probe or serialization error returns a generic HTTP 500.
 
 Example response:
 
@@ -144,14 +161,13 @@ Example response:
       "status": false,
       "optional": true,
       "time": 0.045,
-      "url": "http://localhost:3001/healthcheck",
-      "details": "Connection refused"
+      "details": "[redacted]"
     }
   ]
 }
 ```
 
-This response is HTTP 200: the database is healthy, and the failed API check is optional. Keep the detailed endpoint internal if it exposes service URLs or error details you don't want to publish.
+This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits check URLs and nonstandard check result fields, and replaces freeform `details` with a fixed marker. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or parsed error text must switch to status and use private application diagnostics for troubleshooting.
 
 Unknown routes and unsupported methods are passed to the wrapped Rack application.
 
