@@ -56,12 +56,16 @@ Every integration must satisfy all of this; the shared contract spec
 
 ### Selection order
 
+Discovery is opt-in and never the default.
+
 1. Mount `checks: [...]`, including `[]`, uses only that array.
-   `checks: :auto` selects auto mode explicitly.
-2. Otherwise a global `config.checks = [...]`, including `[]`, uses only that
-   array and bypasses auto.
-3. Otherwise the mount uses auto mode. With nothing declared the result is an
-   empty check list, so an untouched mount behaves exactly as before.
+   `checks: :auto` is the only way to enable discovery.
+2. Otherwise the global `config.checks` array is used as-is (empty when unset
+   or `[]`). Discovery never runs here and never supplements a manual array.
+
+An untouched mount, with no `checks:` option and no global checks, therefore
+behaves exactly as before: the check list is empty and declared `integrations:`
+are ignored. An unmounted gem exposes nothing.
 
 ### Declaration
 
@@ -70,6 +74,7 @@ zero-argument callable that returns one:
 
 ```ruby
 use Rack::Healthcheck::Middleware, {
+  checks: :auto,
   integrations: { redis: { cache: { client: cache_pool } } }
 }
 ```
