@@ -146,6 +146,15 @@ describe "Detailed healthcheck access" do
       expect(checker).not_to have_received(:run)
     end
 
+    %w[POST DELETE].each do |method|
+      it "passes #{method} requests to the detailed route through to the application" do
+        response = request.request(method, path, "HTTP_AUTHORIZATION" => basic("monitor:example:password!"))
+
+        expect([response.status, response.body]).to eq([200, "host app"])
+        expect(checker).not_to have_received(:run)
+      end
+    end
+
     it "accepts valid credentials with a colon in the password and a case-insensitive scheme" do
       response = request.get(path, "HTTP_AUTHORIZATION" => basic("monitor:example:password!").sub("Basic", "bAsIc"))
 

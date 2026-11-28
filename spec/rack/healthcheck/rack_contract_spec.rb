@@ -59,17 +59,6 @@ describe "Rack response contract" do
       expect(JSON.parse(response.body)).to include("status" => true, "checks" => [])
     end
 
-    it "returns a valid Rack response when a required check fails" do
-      configuration.checks = [failing_check(optional: false)]
-
-      response = request.get("/healthcheck/complete", auth)
-
-      expect(response.status).to eq(503)
-      expect(response["content-type"]).to eq("application/json")
-      expect(response["cache-control"]).to eq("no-store")
-      expect(JSON.parse(response.body)).to include("status" => false)
-    end
-
     it "reports a failing optional check without marking the endpoint unhealthy" do
       configuration.checks = [failing_check(optional: true)]
 
@@ -81,12 +70,16 @@ describe "Rack response contract" do
       expect(body.fetch("checks")).to contain_exactly(a_hash_including("name" => "service", "status" => false, "optional" => true))
     end
 
-    it "omits probe URLs and error details without changing the check's own result" do
+    it "fails on a required check, omitting URLs and error details without changing the check's own result" do
       check = failing_check(optional: false)
       configuration.checks = [check]
 
       response = request.get("/healthcheck/complete", auth)
       result = JSON.parse(response.body).fetch("checks").first
+
+      expect(response.status).to eq(503)
+      expect(response["content-type"]).to eq("application/json")
+      expect(response["cache-control"]).to eq("no-store")
 
       expect(result).not_to have_key("url")
       expect(result).not_to have_key("details")
@@ -95,12 +88,13 @@ describe "Rack response contract" do
     end
 
     it "projects string-keyed custom results without exposing unrecognized output" do
-      result = { "name" => "custom", "status" => true, "details" => { "message" => "fake-secret" }, "debug" => "fake-secret" }
+      result = { "name" => "custom", "type" => "CACHE", "status" => true, "optional" => false, "time" => 0.0,
+                 "details" => { "message" => "fake-secret" }, "debug" => "fake-secret" }
       configuration.checks = [double(run: nil, keep_in_pool?: true, to_hash: result)]
 
       response = request.get("/healthcheck/complete", auth)
 
-      expect(JSON.parse(response.body).fetch("checks")).to eq([{ "name" => "custom", "status" => true }])
+      expect(JSON.parse(response.body).fetch("checks")).to eq([result.slice("name", "type", "status", "optional", "time")])
     end
 
     it "returns a generic non-cacheable error if a probe unexpectedly raises" do
@@ -116,6 +110,17 @@ describe "Rack response contract" do
       expect(response.status).to eq(500)
       expect(response["cache-control"]).to eq("no-store")
       expect(response.body).to eq("Internal Server Error")
+    end
+
+    it "does not turn a request timeout into a generic 500" do
+      check = double
+      allow(check).to receive(:run) do
+        Thread.current.report_on_exception = false
+        raise Timeout::Error, "fake-timeout"
+      end
+      configuration.checks = [check]
+
+      expect { request.get("/healthcheck/complete", auth) }.to raise_error(Timeout::Error, "fake-timeout")
     end
   end
 end

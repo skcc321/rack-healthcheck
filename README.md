@@ -102,13 +102,13 @@ Rack::Healthcheck.configure do |config|
 end
 ```
 
+**HTTPS required:** Send Basic Auth credentials only over HTTPS. Basic Auth uses Base64, not encryption ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). The middleware does not enforce TLS: configure it at ingress, protect the proxy-to-app hop, and keep the `Authorization` header out of logs. Do not send credentials to an HTTP URL and rely on a redirect.
+
 Alternatively, set `config.basic_auth = { credentials: ENV["HEALTHCHECK_CREDENTIALS"] }` inside the configuration block. This value is a raw `username:password` string, not Base64 or an `Authorization` header. Only the first colon is a separator; passwords can contain colons in either form.
 
 The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Use exactly one form with the shown symbol keys and no extras. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing or invalid configuration returns `404`; with valid configuration, missing or incorrect credentials return `401` with a Basic challenge, while Rack can return `400` for a malformed or unsupported authorization request. None of these responses starts any checks. The credential pair protects only `/complete` and applies to all mounts in the process.
 
 The verifier keeps a fixed-size HMAC tag and a fresh random key in memory, not the raw credential pair. This avoids running a relatively expensive password KDF on every request. This is for a single, high-entropy monitoring secret, not a persistent password store; do not serialize the verifier or treat it as protection against process-memory disclosure.
-
-**HTTPS required:** Send Basic Auth credentials only over HTTPS. Basic Auth uses Base64, not encryption ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). The middleware does not enforce TLS: configure it at ingress, protect the proxy-to-app hop, and keep the `Authorization` header out of logs. Do not send credentials to an HTTP URL and rely on a redirect.
 
 **Migration:** Keep unauthenticated liveness monitors on `GET /healthcheck`. For dependency monitoring, provision a strong, unique password, forward the `Authorization` header, restrict access to authorized clients, and verify both rejected and authenticated requests through your ingress.
 

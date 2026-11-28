@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "timeout"
 require "rack/healthcheck/action"
 
 module Rack
@@ -36,6 +37,9 @@ module Rack
 
       def run_complete(action, error_headers)
         action.get
+      rescue Timeout::Error
+        # Let the host's own timeout handling see request deadlines.
+        raise
       rescue StandardError, NotImplementedError
         # Do not hand probe errors to a host error page that might print them.
         [500, error_headers, ["Internal Server Error"]]
