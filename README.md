@@ -110,7 +110,7 @@ The verifier keeps a fixed-size HMAC tag and a fresh random key in memory, not t
 
 **HTTPS required:** Send Basic Auth credentials only over HTTPS. Basic Auth uses Base64, not encryption ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). The middleware does not enforce TLS: configure it at ingress, protect the proxy-to-app hop, and keep the `Authorization` header out of logs. Do not send credentials to an HTTP URL and rely on a redirect.
 
-**Migration:** If you tried an earlier development build with `configure_complete_auth`, replace it with `config.basic_auth = { ... }`; there is no alias. Keep unauthenticated liveness monitors on `GET /healthcheck`. For dependency monitoring, provision a strong, unique password, forward the `Authorization` header, restrict access to authorized clients, and verify both rejected and authenticated requests through your ingress.
+**Migration:** Keep unauthenticated liveness monitors on `GET /healthcheck`. For dependency monitoring, provision a strong, unique password, forward the `Authorization` header, restrict access to authorized clients, and verify both rejected and authenticated requests through your ingress.
 
 ### Check Options
 

@@ -18,7 +18,7 @@ module Rack
     # ]
     class Configuration
       attr_accessor :app_name, :app_version
-      attr_reader :complete_auth
+      attr_reader :basic_auth
       attr_writer :checks
 
       def checks
@@ -26,7 +26,7 @@ module Rack
       end
 
       def basic_auth=(options)
-        @complete_auth = BasicAuth.build(options)
+        @basic_auth = BasicAuth.build(options)
       end
     end
   end

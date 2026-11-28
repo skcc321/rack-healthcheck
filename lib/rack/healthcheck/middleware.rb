@@ -26,7 +26,7 @@ module Rack
       private
 
       def complete_response(action, env)
-        auth = Rack::Healthcheck.configuration.complete_auth
+        auth = Rack::Healthcheck.configuration.basic_auth
         headers = { "content-type" => "text/plain", "cache-control" => "no-store" }
         return [404, headers, ["Not Found"]] unless auth
 
