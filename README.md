@@ -95,16 +95,20 @@ end
 
 ```ruby
 Rack::Healthcheck.configure do |config|
-  config.configure_complete_auth(
+  config.basic_auth = {
     username: ENV["HEALTHCHECK_USERNAME"],
     password: ENV["HEALTHCHECK_PASSWORD"]
-  )
+  }
 end
 ```
 
-The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing, invalid, or partial configuration leaves the detailed route disabled; there is no unauthenticated opt-out. The credential pair applies to all mounts in the process.
+Alternatively, set `config.basic_auth = { credentials: ENV["HEALTHCHECK_CREDENTIALS"] }` inside the configuration block. This value is a raw `username:password` string, not Base64 or an `Authorization` header. Only the first colon is a separator; passwords can contain colons in either form.
 
-**Migration:** Move unauthenticated liveness monitors to `GET /healthcheck`. If a monitor needs dependency status, provision a strong, unique password and configure the monitor to send Basic Auth over HTTPS before switching it to the protected detailed route. Basic Auth encodes credentials; it does not encrypt them ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). Enforce TLS at ingress and protect the proxy-to-app hop (use TLS on untrusted links). Restrict the detailed route to authorized monitoring clients, forward the `Authorization` header, and exclude it from logs and caches. Verify the unauthenticated and authenticated responses through the deployed ingress before relying on the monitor. These settings are deployment responsibilities; the middleware does not enforce HTTPS itself.
+The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Use exactly one form with the shown symbol keys and no extras. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing or invalid configuration returns `404`; with valid configuration, missing or invalid request credentials return `401` with a Basic challenge. Neither starts any checks. The credential pair protects only `/complete` and applies to all mounts in the process.
+
+The verifier keeps a fixed-size HMAC tag and a fresh random key in memory, not the raw credential pair. This avoids running a relatively expensive password KDF on every request. This is for a single, high-entropy monitoring secret, not a persistent password store; do not serialize the verifier or treat it as protection against process-memory disclosure.
+
+**Migration:** If you tried an earlier development build with `configure_complete_auth`, replace that call with `config.basic_auth = { ... }`; there is no alias. Move unauthenticated liveness monitors to `GET /healthcheck`. If a monitor needs dependency status, provision a strong, unique password and configure the monitor to send Basic Auth over HTTPS before switching it to the protected detailed route. Basic Auth encodes credentials; it does not encrypt them ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). Enforce TLS at ingress and protect the proxy-to-app hop (use TLS on untrusted links). Restrict the detailed route to authorized monitoring clients, forward the `Authorization` header, and exclude it from logs and caches. Verify the unauthenticated and authenticated responses through the deployed ingress before relying on the monitor. These settings are deployment responsibilities; the middleware does not enforce HTTPS itself.
 
 ### Check Options
 

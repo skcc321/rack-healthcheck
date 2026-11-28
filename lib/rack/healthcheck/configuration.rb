@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "openssl"
+require "rack/healthcheck/basic_auth"
 
 module Rack
   module Healthcheck
@@ -18,28 +18,15 @@ module Rack
     # ]
     class Configuration
       attr_accessor :app_name, :app_version
-      attr_reader :complete_auth_digest
+      attr_reader :complete_auth
       attr_writer :checks
 
       def checks
         @checks || []
       end
 
-      def configure_complete_auth(username: nil, password: nil, **extra)
-        @complete_auth_digest = extra.empty? ? credential_digest(username, password) : nil
-        nil
-      end
-
-      private
-
-      def credential_digest(username, password)
-        return unless valid_credential?(username) && !username.b.include?(":") && valid_credential?(password)
-
-        OpenSSL::Digest.digest("SHA256", "#{username.b}:#{password.b}").freeze
-      end
-
-      def valid_credential?(value)
-        value.is_a?(String) && /\A[ -~]+\z/.match?(value.b) && !value.b.strip.empty?
+      def basic_auth=(options)
+        @complete_auth = BasicAuth.build(options)
       end
     end
   end

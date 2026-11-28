@@ -42,7 +42,7 @@ describe Rack::Healthcheck::Middleware, "mount paths" do
 
   it "keeps the default detailed route after a custom mount is created" do
     configuration = Rack::Healthcheck::Configuration.new
-    configuration.configure_complete_auth(username: "monitor", password: "example-password")
+    configuration.basic_auth = { username: "monitor", password: "example-password" }
     allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
     custom = custom_middleware
     default = described_class.new(app)

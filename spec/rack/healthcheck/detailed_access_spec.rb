@@ -33,8 +33,8 @@ describe "Detailed healthcheck access" do
   end
 
   it "disables an existing configuration if it is replaced by partial credentials" do
-    configuration.configure_complete_auth(username: "monitor", password: "example-password")
-    configuration.configure_complete_auth(username: "monitor")
+    configuration.basic_auth = { username: "monitor", password: "example-password" }
+    configuration.basic_auth = { username: "monitor" }
     expect(checker).not_to receive(:run)
 
     response = request.get("/healthcheck/complete", "HTTP_AUTHORIZATION" => basic("monitor:example-password"))
@@ -44,21 +44,37 @@ describe "Detailed healthcheck access" do
   end
 
   {
-    "blank password" => { password: " " },
-    "non-string password" => { password: true },
-    "control in password" => { password: "fake\rsecret" },
-    "colon in username" => { username: "fake:monitor" },
-    "unknown option" => { unexpected: "fake-secret" }
-  }.each do |description, invalid_options|
+    "nil" => nil,
+    "bare string" => "monitor:fake-secret",
+    "empty hash" => {},
+    "blank password" => { username: "monitor", password: " " },
+    "non-string password" => { username: "monitor", password: true },
+    "control in password" => { username: "monitor", password: "fake\rsecret" },
+    "colon in username" => { username: "fake:monitor", password: "fake-secret" },
+    "unknown option" => { username: "monitor", password: "fake-secret", unexpected: nil },
+    "mixed forms" => { username: "monitor", password: "fake-secret", credentials: "monitor:fake-secret" },
+    "string key" => { "credentials" => "monitor:fake-secret" },
+    "missing separator" => { credentials: "monitor" },
+    "missing username" => { credentials: ":fake-secret" },
+    "missing password" => { credentials: "monitor:" },
+    "control in combined form" => { credentials: "monitor:fake\0secret" },
+    "non-string combined form" => { credentials: %i[monitor password] },
+    "combined form with extra key" => { credentials: "monitor:fake-secret", unexpected: nil },
+    "Base64" => { credentials: ["monitor:fake-secret"].pack("m0") },
+    "authorization header" => { credentials: "Basic #{['monitor:fake-secret'].pack('m0')}" }
+  }.each do |description, invalid_config|
     it "disables access for #{description} without reflecting configuration" do
-      options = { username: "monitor", password: "example-password" }
-      configuration.configure_complete_auth(**options)
-      expect { configuration.configure_complete_auth(**options, **invalid_options) }.not_to raise_error
+      configuration.basic_auth = { username: "monitor", password: "example-password" }
+      expect do
+        expect { configuration.basic_auth = invalid_config }.not_to output.to_stdout
+      end.not_to output.to_stderr
 
       response = request.get("/healthcheck/complete", "HTTP_AUTHORIZATION" => basic("monitor:example-password"))
 
       expect(response.status).to eq(404)
       expect(response.body).to eq("Not Found")
+      expect(response["www-authenticate"]).to be_nil
+      expect(response["cache-control"]).to eq("no-store")
       expect(checker).not_to have_received(:run)
     end
   end
@@ -67,12 +83,25 @@ describe "Detailed healthcheck access" do
     "Basic #{[credentials].pack('m0')}"
   end
 
+  it "does not include verifier internals or credentials in configuration inspection" do
+    configuration.basic_auth = { credentials: "monitor:example:password!" }
+
+    expect(configuration.inspect).not_to match(/@(salt|key|verifier)\b|monitor:example:password!/)
+  end
+
   describe "a custom mount with valid configuration" do
     let(:mount) { "/internal/status" }
     let(:path) { "#{mount}/complete" }
 
     before do
-      configuration.configure_complete_auth(username: "monitor", password: "example:password!")
+      configuration.basic_auth = { credentials: "monitor:example:password!" }
+    end
+
+    it "does not accept a NUL-suffixed version of a valid credential pair" do
+      response = request.get(path, "HTTP_AUTHORIZATION" => basic("monitor:example:password!\0"))
+
+      expect(response.status).to eq(401)
+      expect(checker).not_to have_received(:run)
     end
 
     valid_token = ["monitor:example:password!"].pack("m0")

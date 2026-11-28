@@ -27,7 +27,7 @@ RSpec.describe "Middleware over HTTP" do
           expect(unauthorized["www-authenticate"]).to eq('Basic realm="Healthcheck"')
           expect(unauthorized["cache-control"]).to eq("no-store")
 
-          credentials = ["fixture-monitor:fixture-password"].pack("m0")
+          credentials = ["fixture-monitor:fixture:password"].pack("m0")
           complete = http.get("/healthcheck/complete", "Authorization" => "Basic #{credentials}")
           expect([complete.code, complete.content_type]).to eq(["200", "application/json"])
           expect(complete["cache-control"]).to eq("no-store")

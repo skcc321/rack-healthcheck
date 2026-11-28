@@ -1,14 +1,10 @@
 # frozen_string_literal: true
 
-require "openssl"
 require "rack/healthcheck/action"
 
 module Rack
   module Healthcheck
     class Middleware
-      BASIC_AUTH = %r{\A(?i:Basic) +([A-Za-z0-9+/]+={0,2})\z}
-      private_constant :BASIC_AUTH
-
       def initialize(app, mount_at = nil)
         @app = app
         @mount_at = mount_at
@@ -30,11 +26,11 @@ module Rack
       private
 
       def complete_response(action, authorization)
-        digest = Rack::Healthcheck.configuration.complete_auth_digest
+        auth = Rack::Healthcheck.configuration.complete_auth
         headers = { "content-type" => "text/plain", "cache-control" => "no-store" }
-        return [404, headers, ["Not Found"]] unless digest
+        return [404, headers, ["Not Found"]] unless auth
 
-        return run_complete(action, headers) if authorized?(authorization, digest)
+        return run_complete(action, headers) if auth.authorized?(authorization)
 
         headers["www-authenticate"] = 'Basic realm="Healthcheck"'
         [401, headers, ["Unauthorized"]]
@@ -46,19 +42,6 @@ module Rack
       rescue StandardError, NotImplementedError
         # Do not hand probe errors to a host error page that might print them.
         [500, error_headers, ["Internal Server Error"]]
-      end
-
-      def authorized?(authorization, digest)
-        return false unless authorization.is_a?(String)
-
-        match = BASIC_AUTH.match(authorization.b)
-        return false unless match
-
-        # Unlike "m", "m0" rejects malformed Base64 instead of ignoring it.
-        credentials = match[1].unpack1("m0")
-        OpenSSL.fixed_length_secure_compare(OpenSSL::Digest.digest("SHA256", credentials), digest)
-      rescue ArgumentError
-        false
       end
     end
   end

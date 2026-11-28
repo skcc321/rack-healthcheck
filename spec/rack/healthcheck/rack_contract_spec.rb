@@ -47,7 +47,7 @@ describe "Rack response contract" do
 
     before do
       allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
-      configuration.configure_complete_auth(username: "monitor", password: "example-password")
+      configuration.basic_auth = { username: "monitor", password: "example-password" }
     end
 
     it "returns a valid Rack response with an empty list when no checks are configured" do

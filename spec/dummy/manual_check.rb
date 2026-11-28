@@ -15,11 +15,13 @@ class FixtureCheck
   def to_hash
     { name: "manual", status: @healthy, optional: false }
   end
-end
 
-Rack::Healthcheck.configure do |config|
-  config.app_name = "fixture"
-  config.app_version = "1"
-  config.checks = [FixtureCheck.new]
-  config.configure_complete_auth(username: "fixture-monitor", password: "fixture-password")
+  def self.configure(basic_auth)
+    Rack::Healthcheck.configure do |config|
+      config.app_name = "fixture"
+      config.app_version = "1"
+      config.checks = [new]
+      config.basic_auth = basic_auth
+    end
+  end
 end
