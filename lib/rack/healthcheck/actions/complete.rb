@@ -46,7 +46,7 @@ module Rack
           status = true
           Rack::Healthcheck.configuration.checks.each do |check|
             status = status == true && check.keep_in_pool?
-            results << public_result(check.to_hash)
+            results << check.to_hash.slice(*PUBLIC_FIELDS)
           end
 
           {
@@ -55,12 +55,6 @@ module Rack
             version: Rack::Healthcheck.configuration.app_version,
             checks: results
           }
-        end
-
-        def public_result(result)
-          result.slice(*PUBLIC_FIELDS).tap do |fields|
-            fields[:details] = "[redacted]" if result[:details] || result["details"]
-          end
         end
 
         def perform

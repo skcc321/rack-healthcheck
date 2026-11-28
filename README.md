@@ -166,14 +166,13 @@ Example response:
       "type": "INTERNAL_SERVICE",
       "status": false,
       "optional": true,
-      "time": 0.045,
-      "details": "[redacted]"
+      "time": 0.045
     }
   ]
 }
 ```
 
-This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits check URLs and nonstandard check result fields, and replaces freeform `details` with a fixed marker. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or parsed error text must switch to status and use private application diagnostics for troubleshooting.
+This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits `url`, `details`, and nonstandard check result fields. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or `details` must switch to status and use private application diagnostics for troubleshooting.
 
 Unknown routes and unsupported methods are passed to the wrapped Rack application.
 

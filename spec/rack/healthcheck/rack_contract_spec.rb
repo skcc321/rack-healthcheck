@@ -81,7 +81,7 @@ describe "Rack response contract" do
       expect(body.fetch("checks")).to contain_exactly(a_hash_including("name" => "service", "status" => false, "optional" => true))
     end
 
-    it "omits probe URLs and replaces error details without changing the check's own result" do
+    it "omits probe URLs and error details without changing the check's own result" do
       check = failing_check(optional: false)
       configuration.checks = [check]
 
@@ -89,7 +89,7 @@ describe "Rack response contract" do
       result = JSON.parse(response.body).fetch("checks").first
 
       expect(result).not_to have_key("url")
-      expect(result).to include("details" => "[redacted]")
+      expect(result).not_to have_key("details")
       expect(response.body).not_to include("fake-url-secret", "fake-query-secret", "fake-exception-secret", "example.test")
       expect(check.to_hash).to include(details: "unavailable: fake-exception-secret")
     end
@@ -100,7 +100,7 @@ describe "Rack response contract" do
 
       response = request.get("/healthcheck/complete", auth)
 
-      expect(JSON.parse(response.body).fetch("checks")).to eq([{ "name" => "custom", "status" => true, "details" => "[redacted]" }])
+      expect(JSON.parse(response.body).fetch("checks")).to eq([{ "name" => "custom", "status" => true }])
     end
 
     it "returns a generic non-cacheable error if a probe unexpectedly raises" do

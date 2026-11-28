@@ -92,9 +92,9 @@ describe "Concurrent requests to the detailed healthcheck" do
     first_status, first_body = response_from(first)
     second_status, second_body = response_from(second)
     expect([first_status, first_body.fetch("status"), first_body.fetch("checks").first])
-      .to eq([503, false, JSON.parse(first_result.merge(details: "[redacted]").to_json)])
+      .to eq([503, false, JSON.parse(first_result.except(:details).to_json)])
     expect([second_status, second_body.fetch("status"), second_body.fetch("checks").first])
-      .to eq([200, true, JSON.parse(second_result.merge(details: "[redacted]").to_json)])
+      .to eq([200, true, JSON.parse(second_result.except(:details).to_json)])
   ensure
     release << true
     [first, second].compact.each { |thread| thread.join(5) || thread.kill.join }
