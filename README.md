@@ -104,7 +104,7 @@ end
 
 Alternatively, set `config.basic_auth = { credentials: ENV["HEALTHCHECK_CREDENTIALS"] }` inside the configuration block. This value is a raw `username:password` string, not Base64 or an `Authorization` header. Only the first colon is a separator; passwords can contain colons in either form.
 
-The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Use exactly one form with the shown symbol keys and no extras. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing or invalid configuration returns `404`; with valid configuration, missing or invalid request credentials return `401` with a Basic challenge. Neither starts any checks. The credential pair protects only `/complete` and applies to all mounts in the process.
+The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Use exactly one form with the shown symbol keys and no extras. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing or invalid configuration returns `404`; with valid configuration, missing or incorrect credentials return `401` with a Basic challenge, while Rack can return `400` for a malformed or unsupported authorization request. None of these responses starts any checks. The credential pair protects only `/complete` and applies to all mounts in the process.
 
 The verifier keeps a fixed-size HMAC tag and a fresh random key in memory, not the raw credential pair. This avoids running a relatively expensive password KDF on every request. This is for a single, high-entropy monitoring secret, not a persistent password store; do not serialize the verifier or treat it as protection against process-memory disclosure.
 
@@ -140,7 +140,7 @@ The default mount path exposes two exact routes:
 | Route | Methods | Response |
 | --- | --- | --- |
 | `/healthcheck` | `GET`, `POST`, `DELETE` | HTTP 200 with plain-text `LIVE` or `DEAD` |
-| `/healthcheck/complete` | `GET` | HTTP 404 when disabled, 401 with a Basic challenge when credentials are missing or invalid, or authenticated JSON (200 if all required checks pass, 503 otherwise) |
+| `/healthcheck/complete` | `GET` | HTTP 404 when disabled, 401 with a Basic challenge for missing or incorrect credentials, 400 for an invalid auth request rejected by Rack, or authenticated JSON (200 if all required checks pass, 503 otherwise) |
 
 `GET /healthcheck` returns the current load-balancer state without running dependency checks. `POST` changes the state to `LIVE`, and `DELETE` changes it to `DEAD`. The state is kept in memory per process, so with a multi-process server (Puma cluster, Unicorn) `POST` and `DELETE` only affect the worker that handled the request. These routes are not authenticated; restrict them at the proxy or network level.
 

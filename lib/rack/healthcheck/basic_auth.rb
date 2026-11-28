@@ -2,14 +2,12 @@
 
 require "openssl"
 require "rack/auth/basic"
+require "rack/utils"
 
 module Rack
   module Healthcheck
     # Internal verifier for the detailed route. Never retains the raw credentials.
     class BasicAuth
-      HEADER = %r{\A(?i:Basic) +([A-Za-z0-9+/]+={0,2})\z}
-      private_constant :HEADER
-
       def self.build(options)
         return unless options.is_a?(Hash)
 
@@ -44,11 +42,16 @@ module Rack
       end
 
       def call(env, &app)
-        # Rack's decoder is permissive. Reject malformed input before handing it
-        # to Rack, and only accept the standard Authorization header.
-        authorization = env["HTTP_AUTHORIZATION"]
-        authorization = nil unless valid_header?(authorization)
-        handler = Rack::Auth::Basic.new(app, "Healthcheck", &method(:matches?))
+        header = env["HTTP_AUTHORIZATION"]
+        authorization = header.b if header.is_a?(String)
+        _, token = authorization&.split(" ", 2)
+        # Rack 3.2 expects a token after Basic; let it reject a bare scheme as a bad request.
+        authorization = "" if authorization && !token
+        handler = Rack::Auth::Basic.new(app, "Healthcheck") do |username, password|
+          credentials = "#{username.b}:#{password.b}"
+          # Rack decodes the token. Require its canonical encoding without decoding twice.
+          token == [credentials].pack("m0") && Rack::Utils.secure_compare(tag(credentials), @verifier)
+        end
         handler.call(env.merge("HTTP_AUTHORIZATION" => authorization))
       end
 
@@ -57,19 +60,6 @@ module Rack
       end
 
       private
-
-      def valid_header?(authorization)
-        return false unless authorization.is_a?(String)
-
-        match = HEADER.match(authorization.b)
-        match && BasicAuth.valid_credentials?(match[1].unpack1("m0"))
-      rescue ArgumentError
-        false
-      end
-
-      def matches?(username, password)
-        OpenSSL.fixed_length_secure_compare(tag("#{username.b}:#{password.b}"), @verifier)
-      end
 
       def tag(credentials)
         OpenSSL::HMAC.digest("SHA256", @key, credentials)

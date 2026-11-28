@@ -109,8 +109,6 @@ describe "Detailed healthcheck access" do
       "missing" => nil,
       "wrong password" => "Basic #{['monitor:wrong'].pack('m0')}",
       "wrong username" => "Basic #{['wrong:example:password!'].pack('m0')}",
-      "missing separator" => "Basic #{['monitor'].pack('m0')}",
-      "non-Basic" => "Bearer token",
       "invalid Base64" => "Basic %#{valid_token}",
       "missing padding" => "Basic #{valid_token.delete_suffix('=')}",
       "noncanonical padding bits" => "Basic #{valid_token.sub(/Q==\z/, 'R==')}",
@@ -126,6 +124,16 @@ describe "Detailed healthcheck access" do
         expect(response.status).to eq(401)
         expect(response["www-authenticate"]).to eq('Basic realm="Healthcheck"')
         expect(response["cache-control"]).to eq("no-store")
+      end
+    end
+
+    ["Basic", "Basic #{['monitor'].pack('m0')}", "Bearer token"].each do |header|
+      it "returns Rack's bad-request response without running probes for #{header.inspect}" do
+        response = request.get(path, "HTTP_AUTHORIZATION" => header)
+
+        expect(response.status).to eq(400)
+        expect(response["cache-control"]).to eq("no-store")
+        expect(checker).not_to have_received(:run)
       end
     end
 
