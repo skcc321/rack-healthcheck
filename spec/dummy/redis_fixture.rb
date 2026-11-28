@@ -17,7 +17,7 @@ module RedisFixture
         unreachable.close
       end
 
-      { integrations: { redis: { cache: { client: method(:resolve) }, unreachable: { client: unreachable } } } }
+      { checks: :auto, integrations: { redis: { cache: { client: method(:resolve) }, unreachable: { client: unreachable } } } }
     end
 
     private

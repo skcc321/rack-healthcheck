@@ -67,7 +67,7 @@ config.middleware.use Rack::Healthcheck::Middleware
 
 ### Automatic checks (Redis pilot)
 
-Mounting the middleware enables `:auto` by default unless an explicit check array is configured. Adding the gem without mounting the middleware does not expose any route. Auto mode only sees the integrations declared on that mount. It does not use framework hooks, loaded gems, or environment URLs to infer dependencies.
+Automatic checks are opt-in. Mounting the middleware with no `checks:` option, and no global `config.checks` (or `config.checks = []`), runs no checks, exactly as before; declared `integrations:` are ignored. Enable discovery by passing `checks: :auto` on the mount. Adding the gem without mounting the middleware does not expose any route. Auto mode only sees the integrations declared on that mount. It does not use framework hooks, loaded gems, or environment URLs to infer dependencies.
 
 Pass a named, app-owned `redis-client` client or pool, or a zero-argument callable that returns one:
 
@@ -77,6 +77,7 @@ require "redis_client" # add redis-client to your application's Gemfile
 
 # Reuse the pool your application already uses.
 use Rack::Healthcheck::Middleware, {
+  checks: :auto,
   integrations: {
     redis: {
       cache: { client: cache_pool },
@@ -125,9 +126,8 @@ end
 
 `app_name` and `app_version` are included in the detailed response. Select checks in this order:
 
-1. Mount `checks: [...]` (including `checks: []`) uses only that array; mount `checks: :auto` explicitly selects auto mode.
-2. Otherwise, a global `config.checks = [...]` (including `[]`) uses only that array and bypasses auto.
-3. Otherwise, the mount uses auto mode. With no recognized integration configured, `checks` is empty.
+1. Mount `checks: [...]` (including `checks: []`) uses only that array; mount `checks: :auto` explicitly opts in to discovery.
+2. Otherwise, the global `config.checks` array is used as-is (empty when unset or `[]`). Discovery never runs here and never supplements a manual array.
 
 The manual API runs the supplied check instances. It serializes detailed requests that use manual checks, but does not make those objects safe to use concurrently outside the middleware.
 

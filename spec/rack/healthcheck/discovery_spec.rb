@@ -12,7 +12,7 @@ describe Rack::Healthcheck::Discovery do
     expect { described_class.register(:example, Module.new) }.to raise_error(ArgumentError, "integration already registered: example")
     allow(Rack::Healthcheck).to receive(:configuration).and_return(Rack::Healthcheck::Configuration.new)
     stack = Rack::Builder.new do
-      use Rack::Healthcheck::Middleware, { integrations: { example: ["test-only"] } }
+      use Rack::Healthcheck::Middleware, { checks: :auto, integrations: { example: ["test-only"] } }
       run ->(_env) { [404, {}, []] }
     end
     request = Rack::MockRequest.new(Rack::Lint.new(stack.to_app))

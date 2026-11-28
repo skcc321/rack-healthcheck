@@ -20,15 +20,46 @@ RSpec.shared_examples "a declared discovery adapter" do |integration| # rubocop:
     Rack::MockRequest.new(Rack::Lint.new(app))
   end
 
+  def manual_check
+    Class.new(Rack::Healthcheck::Checks::Base) do
+      def check
+        super { true }
+      end
+    end.new("manual", Rack::Healthcheck::Type::CACHE, false, nil)
+  end
+
   def results(response)
     JSON.parse(response.body).fetch("checks")
   end
 
   it "has no checks when the adapter's client library is loaded but no target is declared" do
-    response = mount.get("/healthcheck/complete")
+    response = mount(checks: :auto).get("/healthcheck/complete")
 
     expect(response.status).to eq(200)
     expect(results(response)).to be_empty
+  end
+
+  it "does not discover declared targets unless the mount opts in with checks: :auto" do
+    resolutions = 0
+    source = lambda do
+      resolutions += 1
+      healthy_client
+    end
+    options = { integrations: { integration => { cache: { client: source } } } }
+
+    [nil, []].each do |global|
+      configuration.checks = global unless global.nil?
+      expect(results(mount(**options).get("/healthcheck/complete"))).to be_empty
+    end
+    expect(resolutions).to be_zero
+  end
+
+  it "keeps a global manual check authoritative over declared targets" do
+    configuration.checks = [manual_check]
+    source = -> { raise "global manual checks must bypass the resolver" }
+    request = mount(integrations: { integration => { cache: { client: source } } })
+
+    expect(results(request.get("/healthcheck/complete"))).to contain_exactly(include("name" => "manual", "status" => true))
   end
 
   it "honors an explicit empty mount even without a legacy selection" do
@@ -55,13 +86,8 @@ RSpec.shared_examples "a declared discovery adapter" do |integration| # rubocop:
   end
 
   it "runs a manual mount check instead of discovering configured targets" do
-    manual = Class.new(Rack::Healthcheck::Checks::Base) do
-      def check
-        super { true }
-      end
-    end.new("manual", Rack::Healthcheck::Type::CACHE, false, nil)
     source = -> { raise "explicit checks must bypass the resolver" }
-    request = mount(checks: [manual], integrations: { integration => { cache: { client: source } } })
+    request = mount(checks: [manual_check], integrations: { integration => { cache: { client: source } } })
 
     response = request.get("/healthcheck/complete")
     expect(response.status).to eq(200)
@@ -77,7 +103,7 @@ RSpec.shared_examples "a declared discovery adapter" do |integration| # rubocop:
       client
     end
     targets = { cache: { client: source } }
-    request = mount(integrations: { integration => targets })
+    request = mount(checks: :auto, integrations: { integration => targets })
 
     expect(resolutions).to be_zero
     expect(request.get("/unrelated").body).to eq("fallback")
@@ -94,7 +120,7 @@ RSpec.shared_examples "a declared discovery adapter" do |integration| # rubocop:
   [true, false].each do |optional|
     it "reports configured probe and resolver failures without leaking credentials (optional: #{optional})" do
       targets = { cache: { client: down_client, optional: optional }, missing: { client: -> { raise "resolver-secret" } } }
-      response = mount(integrations: { integration => targets }).get("/healthcheck/complete")
+      response = mount(checks: :auto, integrations: { integration => targets }).get("/healthcheck/complete")
       body = JSON.parse(response.body)
 
       expect(response.status).to eq(optional ? 200 : 503)
@@ -108,8 +134,8 @@ RSpec.shared_examples "a declared discovery adapter" do |integration| # rubocop:
   end
 
   it "keeps each mount on its own named target" do
-    first = mount("/first", integrations: { integration => { primary: { client: healthy_client } } })
-    second = mount("/second", integrations: { integration => { secondary: { client: down_client } } })
+    first = mount("/first", checks: :auto, integrations: { integration => { primary: { client: healthy_client } } })
+    second = mount("/second", checks: :auto, integrations: { integration => { secondary: { client: down_client } } })
 
     expect(results(first.get("/first/complete"))).to contain_exactly(include("name" => "primary", "status" => true))
     expect(results(second.get("/second/complete"))).to contain_exactly(include("name" => "secondary", "status" => false))
@@ -127,7 +153,7 @@ RSpec.shared_examples "a declared discovery adapter" do |integration| # rubocop:
       entered << true
       release.pop(timeout: 3) ? healthy : raise("first request timed out")
     end
-    request = mount(integrations: { integration => { cache: { client: source, optional: false } } })
+    request = mount(checks: :auto, integrations: { integration => { cache: { client: source, optional: false } } })
     first = Thread.new do
       Thread.current[:discovery_contract_first_request] = true
       request.get("/healthcheck/complete")

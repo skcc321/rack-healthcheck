@@ -20,13 +20,13 @@ RSpec.describe Rack::Healthcheck::Middleware, "Redis autodiscovery" do
   include_examples "a declared discovery adapter", :redis
 
   it "issues exactly one native PING for a configured Redis client" do
-    request = mount(integrations: { redis: { cache: { client: healthy_client } } })
+    request = mount(checks: :auto, integrations: { redis: { cache: { client: healthy_client } } })
     expect(request.get("/healthcheck/complete").status).to eq(200)
     expect(healthy_client).to have_received(:call_once).with("PING").once
   end
 
   it "distinguishes a rejected client from a Redis PING failure" do
-    request = mount(integrations: { redis: { wrong: { client: Object.new }, unavailable: { client: down_client } } })
+    request = mount(checks: :auto, integrations: { redis: { wrong: { client: Object.new }, unavailable: { client: down_client } } })
     response = request.get("/healthcheck/complete")
 
     expect(results(response)).to contain_exactly(

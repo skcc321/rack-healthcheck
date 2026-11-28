@@ -34,7 +34,6 @@ module Rack
 
       def check_options
         mode = @check_mode
-        mode = :auto if mode.nil? && !Rack::Healthcheck.configuration.checks_configured?
         return { integrations: @integrations } if mode == :auto
         return {} if mode.nil?
 
