@@ -17,7 +17,7 @@ A built-in check that raises an error reports `status: false`. Its Ruby check ob
 
 ## Installation
 
-This README describes `master`, which includes the Rack 3 response fixes. Install from GitHub by adding this to your application's `Gemfile`:
+This README describes `master`, which requires Rack 3.2 or later in the Rack 3 series. Install from GitHub by adding this to your application's `Gemfile`:
 
 ```ruby
 gem "rack-healthcheck", github: "skcc321/rack-healthcheck", branch: "master"
@@ -108,7 +108,9 @@ The environment variable names above are examples; the gem does not read them au
 
 The verifier keeps a fixed-size HMAC tag and a fresh random key in memory, not the raw credential pair. This avoids running a relatively expensive password KDF on every request. This is for a single, high-entropy monitoring secret, not a persistent password store; do not serialize the verifier or treat it as protection against process-memory disclosure.
 
-**Migration:** If you tried an earlier development build with `configure_complete_auth`, replace that call with `config.basic_auth = { ... }`; there is no alias. Move unauthenticated liveness monitors to `GET /healthcheck`. If a monitor needs dependency status, provision a strong, unique password and configure the monitor to send Basic Auth over HTTPS before switching it to the protected detailed route. Basic Auth encodes credentials; it does not encrypt them ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). Enforce TLS at ingress and protect the proxy-to-app hop (use TLS on untrusted links). Restrict the detailed route to authorized monitoring clients, forward the `Authorization` header, and exclude it from logs and caches. Verify the unauthenticated and authenticated responses through the deployed ingress before relying on the monitor. These settings are deployment responsibilities; the middleware does not enforce HTTPS itself.
+**HTTPS required:** Send Basic Auth credentials only over HTTPS. Basic Auth uses Base64, not encryption ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). The middleware does not enforce TLS: configure it at ingress, protect the proxy-to-app hop, and keep the `Authorization` header out of logs. Do not send credentials to an HTTP URL and rely on a redirect.
+
+**Migration:** If you tried an earlier development build with `configure_complete_auth`, replace it with `config.basic_auth = { ... }`; there is no alias. Keep unauthenticated liveness monitors on `GET /healthcheck`. For dependency monitoring, provision a strong, unique password, forward the `Authorization` header, restrict access to authorized clients, and verify both rejected and authenticated requests through your ingress.
 
 ### Check Options
 

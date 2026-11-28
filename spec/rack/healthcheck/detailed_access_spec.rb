@@ -129,6 +129,15 @@ describe "Detailed healthcheck access" do
       end
     end
 
+    it "uses Rack's challenge without accepting alternate authorization headers" do
+      response = request.get(path, "X-HTTP_AUTHORIZATION" => basic("monitor:example:password!"))
+
+      expect(response.status).to eq(401)
+      expect(response["www-authenticate"]).to eq('Basic realm="Healthcheck"')
+      expect(response.body).to be_empty
+      expect(checker).not_to have_received(:run)
+    end
+
     it "accepts valid credentials with a colon in the password and a case-insensitive scheme" do
       response = request.get(path, "HTTP_AUTHORIZATION" => basic("monitor:example:password!").sub("Basic", "bAsIc"))
 

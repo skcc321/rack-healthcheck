@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "openssl"
+require "rack/auth/basic"
 
 module Rack
   module Healthcheck
@@ -42,19 +43,13 @@ module Rack
         @verifier = tag(credentials).freeze
       end
 
-      def authorized?(authorization)
-        return false unless authorization.is_a?(String)
-
-        match = HEADER.match(authorization.b)
-        return false unless match
-
-        # Unlike "m", "m0" rejects malformed Base64 instead of ignoring it.
-        credentials = match[1].unpack1("m0")
-        return false unless BasicAuth.valid_credentials?(credentials)
-
-        OpenSSL.fixed_length_secure_compare(tag(credentials), @verifier)
-      rescue ArgumentError
-        false
+      def call(env, &app)
+        # Rack's decoder is permissive. Reject malformed input before handing it
+        # to Rack, and only accept the standard Authorization header.
+        authorization = env["HTTP_AUTHORIZATION"]
+        authorization = nil unless valid_header?(authorization)
+        handler = Rack::Auth::Basic.new(app, "Healthcheck", &method(:matches?))
+        handler.call(env.merge("HTTP_AUTHORIZATION" => authorization))
       end
 
       def inspect
@@ -62,6 +57,19 @@ module Rack
       end
 
       private
+
+      def valid_header?(authorization)
+        return false unless authorization.is_a?(String)
+
+        match = HEADER.match(authorization.b)
+        match && BasicAuth.valid_credentials?(match[1].unpack1("m0"))
+      rescue ArgumentError
+        false
+      end
+
+      def matches?(username, password)
+        OpenSSL.fixed_length_secure_compare(tag("#{username.b}:#{password.b}"), @verifier)
+      end
 
       def tag(credentials)
         OpenSSL::HMAC.digest("SHA256", @key, credentials)

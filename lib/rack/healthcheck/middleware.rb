@@ -16,7 +16,7 @@ module Rack
 
         mount_at = @mount_at.nil? ? Rack::Healthcheck::Action.mount_at : @mount_at
         action = Rack::Healthcheck::Action.get(path, request_method, mount_at: mount_at)
-        return complete_response(action, env["HTTP_AUTHORIZATION"]) if action.is_a?(Actions::Complete)
+        return complete_response(action, env) if action.is_a?(Actions::Complete)
 
         action.send(request_method.downcase)
       rescue Rack::Healthcheck::Action::InvalidAction, Rack::Healthcheck::Actions::Base::InvalidRequestMethod
@@ -25,20 +25,17 @@ module Rack
 
       private
 
-      def complete_response(action, authorization)
+      def complete_response(action, env)
         auth = Rack::Healthcheck.configuration.complete_auth
         headers = { "content-type" => "text/plain", "cache-control" => "no-store" }
         return [404, headers, ["Not Found"]] unless auth
 
-        return run_complete(action, headers) if auth.authorized?(authorization)
-
-        headers["www-authenticate"] = 'Basic realm="Healthcheck"'
-        [401, headers, ["Unauthorized"]]
+        status, response_headers, body = auth.call(env) { run_complete(action, headers) }
+        [status, response_headers.merge("cache-control" => "no-store"), body]
       end
 
       def run_complete(action, error_headers)
-        status, headers, body = action.get
-        [status, headers.merge("cache-control" => "no-store"), body]
+        action.get
       rescue StandardError, NotImplementedError
         # Do not hand probe errors to a host error page that might print them.
         [500, error_headers, ["Internal Server Error"]]
