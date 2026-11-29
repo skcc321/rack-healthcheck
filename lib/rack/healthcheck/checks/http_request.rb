@@ -52,7 +52,7 @@ module Rack
 
         def fetch_body
           http_get(url) { |upstream| @http_status = upstream.code.to_i }
-        rescue Timeout::Error, Errno::ETIMEDOUT
+        rescue Timeout::Error, IO::TimeoutError, Errno::ETIMEDOUT
           @error_code = :timeout
           raise
         rescue SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError

@@ -124,8 +124,42 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         expect([http_request_check.status, diagnostics]).to eq([false, [nil, nil]])
       end
 
+      it "records the final 503 after a redirect and fails" do
+        redirect = Net::HTTPMovedPermanently.new("1.1", "301", "")
+        redirect["location"] = "/ready"
+        unavailable = Net::HTTPServiceUnavailable.new("1.1", "503", "")
+        allow(Net::HTTP).to receive(:start).and_return(redirect, unavailable)
+        run_it
+
+        expect([http_request_check.status, diagnostics]).to eq([false, [503, nil]])
+      end
+
+      it "records a timeout after a redirect without a status" do
+        redirect = Net::HTTPMovedPermanently.new("1.1", "301", "")
+        redirect["location"] = "/ready"
+        calls = 0
+        allow(Net::HTTP).to receive(:start) do
+          calls += 1
+          raise Net::ReadTimeout, "private context" if calls == 2
+
+          redirect
+        end
+        run_it
+
+        expect([http_request_check.status, diagnostics]).to eq([false, [nil, :timeout]])
+      end
+
+      it "records no upstream status for a redirect without a location" do
+        redirect = Net::HTTPFound.new("1.1", "302", "")
+        allow(Net::HTTP).to receive(:start).and_return(redirect)
+        run_it
+
+        expect([http_request_check.status, diagnostics]).to eq([false, [nil, nil]])
+      end
+
       {
         Net::ReadTimeout => :timeout, Errno::ETIMEDOUT => :timeout, Net::OpenTimeout => :timeout,
+        Net::WriteTimeout => :timeout, IO::TimeoutError => :timeout,
         Errno::ECONNREFUSED => :connection_error, SocketError => :connection_error, EOFError => :connection_error,
         OpenSSL::SSL::SSLError => :connection_error
       }.each do |error, code|
