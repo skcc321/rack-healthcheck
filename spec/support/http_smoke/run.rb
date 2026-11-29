@@ -44,13 +44,13 @@ module HTTPSmoke
       File.join(tmp, "rack-healthcheck", "lib")
     end
 
-    def self.with_host(host, tmp, lib, extra_env: {}, &)
+    def self.with_host(host, tmp, lib, &)
       raise ArgumentError, "unknown host: #{host}" unless HOSTS.include?(host)
 
       dir = File.join(tmp, host)
       FileUtils.cp_r(File.join(DUMMY, host), dir)
       FileUtils.cp(File.join(DUMMY, "manual_check.rb"), tmp)
-      Bundler.with_unbundled_env { with_app(host, dir, lib, extra_env: extra_env, &) }
+      Bundler.with_unbundled_env { with_app(host, dir, lib, &) }
     end
 
     def self.with_app(name, dir, lib, extra_env: {}, &)

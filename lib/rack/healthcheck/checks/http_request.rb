@@ -33,15 +33,31 @@ module Rack
 
         private
 
+        def http_diagnostics
+          [@http_status, @error_code]
+        end
+
         def check
+          @http_status = nil
+          @error_code = nil
           super do
-            response = http_get(url)
+            response = fetch_body
             if config[:expected_result].is_a?(Regexp)
               config[:expected_result].match(response)
             else
               response == config[:expected_result]
             end || raise("Response body does not match: #{response} <> #{config[:expected_result]}")
           end
+        end
+
+        def fetch_body
+          http_get(url) { |upstream| @http_status = upstream.code.to_i }
+        rescue Timeout::Error, Errno::ETIMEDOUT
+          @error_code = :timeout
+          raise
+        rescue SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError
+          @error_code = :connection_error
+          raise
         end
       end
     end

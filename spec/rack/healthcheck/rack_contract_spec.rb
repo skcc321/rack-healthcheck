@@ -35,14 +35,12 @@ describe "Rack response contract" do
     let(:configuration) { Rack::Healthcheck::Configuration.new }
     let(:auth) { { "HTTP_AUTHORIZATION" => "Basic #{['monitor:example-password'].pack('m0')}" } }
 
-    def failing_check(optional:)
+    def http_request_check(optional:)
       options = {
         url: "https://user:fake-url-secret@example.test/health?key=fake-query-secret",
         service_type: "INTERNAL_SERVICE", expected_result: "LIVE", optional: optional
       }
-      Rack::Healthcheck::Checks::HTTPRequest.new("service", options).tap do |check|
-        allow(check).to receive(:http_get).and_raise(IOError, "unavailable: fake-exception-secret")
-      end
+      Rack::Healthcheck::Checks::HTTPRequest.new("service", options)
     end
 
     before do
@@ -60,7 +58,8 @@ describe "Rack response contract" do
     end
 
     it "reports a failing optional check without marking the endpoint unhealthy" do
-      configuration.checks = [failing_check(optional: true)]
+      configuration.checks = [http_request_check(optional: true)]
+      allow(Net::HTTP).to receive(:start).and_raise(IOError, "unavailable: fake-exception-secret")
 
       response = request.get("/healthcheck/complete", auth)
       body = JSON.parse(response.body)
@@ -71,8 +70,9 @@ describe "Rack response contract" do
     end
 
     it "fails on a required check, omitting URLs and error details without changing the check's own result" do
-      check = failing_check(optional: false)
+      check = http_request_check(optional: false)
       configuration.checks = [check]
+      allow(Net::HTTP).to receive(:start).and_raise(IOError, "unavailable: fake-exception-secret")
 
       response = request.get("/healthcheck/complete", auth)
       result = JSON.parse(response.body).fetch("checks").first
@@ -83,69 +83,64 @@ describe "Rack response contract" do
 
       expect(result).not_to have_key("url")
       expect(result).not_to have_key("details")
+      expect(result).not_to have_key("http_status")
+      expect(result.fetch("error_code")).to eq("connection_error")
       expect(response.body).not_to include("fake-url-secret", "fake-query-secret", "fake-exception-secret", "example.test")
       expect(check.to_hash).to include(details: "unavailable: fake-exception-secret")
+    end
+
+    [false, true].each do |optional|
+      it "reports an upstream 418 without changing aggregation (optional: #{optional})" do
+        configuration.checks = [http_request_check(optional: optional)]
+        upstream = Net::HTTPClientError.new("1.1", "418", "private-reason-phrase")
+        upstream["x-private"] = "private-header"
+        allow(Net::HTTP).to receive(:start).and_return(upstream)
+
+        response = request.get("/healthcheck/complete", auth)
+        body = JSON.parse(response.body)
+
+        expect(response.status).to eq(optional ? 200 : 503)
+        expect(body.fetch("status")).to be(optional)
+        entry = body.fetch("checks").first
+        expect(entry).to include("status" => false, "optional" => optional)
+        expect(entry.fetch("http_status")).to eql(418)
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time http_status])
+        expect(response.body).not_to include("private-reason-phrase", "private-header", "example.test")
+      end
+    end
+
+    it "replaces a previous upstream status with a timeout reason and clears the reason after recovery" do
+      configuration.checks = [http_request_check(optional: false)]
+      upstream = Net::HTTPOK.new("1.1", "200", "OK")
+      allow(upstream).to receive(:body).and_return("LIVE")
+      allow(Net::HTTP).to receive(:start).and_return(upstream)
+      expect(JSON.parse(request.get("/healthcheck/complete", auth).body).fetch("checks").first).to include("http_status" => 200)
+
+      allow(Net::HTTP).to receive(:start).and_raise(Net::ReadTimeout, "private-timeout-context")
+      failed = request.get("/healthcheck/complete", auth)
+      entry = JSON.parse(failed.body).fetch("checks").first
+      expect(failed.status).to eq(503)
+      expect(entry.fetch("error_code")).to eq("timeout")
+      expect(entry).not_to have_key("http_status")
+      expect(failed.body).not_to include("private-timeout-context")
+
+      allow(Net::HTTP).to receive(:start).and_return(upstream)
+      recovered = request.get("/healthcheck/complete", auth)
+      expect(recovered.status).to eq(200)
+      expect(JSON.parse(recovered.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time http_status])
     end
 
     it "projects string-keyed custom results without exposing unrecognized output" do
       result = { "name" => "custom", "type" => "CACHE", "status" => true, "optional" => false, "time" => 0.0,
                  "details" => { "message" => "fake-secret" }, "debug" => "fake-secret",
-                 http_status: 200, "http_status" => "fake-secret", error_code: "fake-secret", "error_code" => "fake-secret" }
-      configuration.checks = [double(run: nil, keep_in_pool?: true, to_hash: result)]
+                 "http_status" => 201, "error_code" => "timeout", http_status: 201, error_code: "timeout" }
+      custom = double(run: nil, keep_in_pool?: true, to_hash: result, http_diagnostics: [201, nil])
+      allow(custom).to receive(:is_a?).with(Rack::Healthcheck::Checks::HTTPRequest).and_return(true)
+      configuration.checks = [custom]
 
       response = request.get("/healthcheck/complete", auth)
 
       expect(JSON.parse(response.body).fetch("checks")).to eq([result.slice("name", "type", "status", "optional", "time")])
-    end
-
-    { false => 503, true => 200 }.each do |optional, aggregate|
-      it "projects a failed #{optional ? 'optional' : 'required'} HTTP check alongside a legacy check" do
-        probe = Rack::Healthcheck::Checks::HTTP.new("upstream", optional: optional) { [429, "private-body"] }
-        legacy = double(run: nil, keep_in_pool?: true, to_hash: { name: "legacy", status: true, http_status: "private-legacy" })
-        configuration.checks = [legacy, probe]
-
-        response = request.get("/healthcheck/complete", auth)
-        body = JSON.parse(response.body)
-        expect(response.status).to eq(aggregate)
-        expect(body.fetch("status")).to eq(optional)
-        checks = body.fetch("checks").map { |entry| entry.except("time") }
-        upstream = { "name" => "upstream", "type" => "EXTERNAL_SERVICE", "status" => false, "optional" => optional,
-                     "http_status" => 429, "error_code" => "unexpected_status" }
-        expect(checks).to eq([{ "name" => "legacy", "status" => true }, upstream])
-      end
-    end
-
-    it "does not let a spoofed type test or an overridden http_result add output" do
-      spoof = double(run: nil, keep_in_pool?: true, to_hash: { name: "spoof", status: true },
-                     is_a?: true, http_result: { http_status: 200, url: "fake-secret" })
-      subclass = Class.new(Rack::Healthcheck::Checks::HTTP) do
-        def http_result = { http_status: 999, error_code: "fake-secret", url: "fake-secret", details: "fake-secret" }
-      end
-      configuration.checks = [spoof, subclass.new("sub") { [200, nil] }]
-
-      checks = JSON.parse(request.get("/healthcheck/complete", auth).body).fetch("checks")
-
-      expect(checks.first).to eq("name" => "spoof", "status" => true)
-      expect(checks.last).to include("name" => "sub").and(satisfy { |entry| (entry.keys - %w[name type status optional time]).empty? })
-    end
-
-    it "does not invoke the request callable until authenticated diagnostics run" do
-      calls = Queue.new
-      configuration.checks = [Rack::Healthcheck::Checks::HTTP.new("upstream") do
-        calls << true
-        raise IOError, "private-exception"
-      end]
-
-      expect(request.get("/healthcheck").status).to eq(200)
-      expect(request.get("/healthcheck/complete").status).to eq(401)
-      expect(calls).to be_empty
-
-      response = request.get("/healthcheck/complete", auth)
-      expect(calls.size).to eq(1)
-      expect(response.status).to eq(503)
-      expect(JSON.parse(response.body).fetch("checks").first.except("time")).to eq(
-        "name" => "upstream", "type" => "EXTERNAL_SERVICE", "status" => false, "optional" => false, "error_code" => "transport_error"
-      )
     end
 
     it "returns a generic non-cacheable error if a probe unexpectedly raises" do

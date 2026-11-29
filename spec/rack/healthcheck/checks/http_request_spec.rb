@@ -93,5 +93,49 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
 
       expect(http_request_check.elapsed_time).to be_a(Numeric)
     end
+
+    describe "upstream diagnostics" do
+      def diagnostics
+        http_request_check.send(:http_diagnostics)
+      end
+
+      it "records the status of a response that fails the body match" do
+        allow(response).to receive(:body).and_return("something")
+        run_it
+
+        expect([http_request_check.status, diagnostics]).to eq([false, [200, nil]])
+      end
+
+      it "records only the final status after a redirect" do
+        redirect = Net::HTTPMovedPermanently.new("1.1", "301", "")
+        redirect["location"] = "/ready"
+        allow(Net::HTTP).to receive(:start).and_return(redirect, response)
+        run_it
+
+        expect([http_request_check.status, diagnostics]).to eq([true, [200, nil]])
+      end
+
+      it "records no upstream status when redirects are exhausted" do
+        redirect = Net::HTTPFound.new("1.1", "302", "")
+        redirect["location"] = "/again"
+        allow(Net::HTTP).to receive(:start).and_return(redirect)
+        run_it
+
+        expect([http_request_check.status, diagnostics]).to eq([false, [nil, nil]])
+      end
+
+      {
+        Net::ReadTimeout => :timeout, Errno::ETIMEDOUT => :timeout, Net::OpenTimeout => :timeout,
+        Errno::ECONNREFUSED => :connection_error, SocketError => :connection_error, EOFError => :connection_error,
+        OpenSSL::SSL::SSLError => :connection_error
+      }.each do |error, code|
+        it "classifies #{error} as #{code} without a status" do
+          allow(Net::HTTP).to receive(:start).and_raise(error, "private context")
+          run_it
+
+          expect([http_request_check.status, diagnostics]).to eq([false, [nil, code]])
+        end
+      end
+    end
   end
 end

@@ -9,7 +9,6 @@ require "rack/healthcheck/checks/mongo_db"
 require "rack/healthcheck/checks/rabbit_mq"
 require "rack/healthcheck/checks/redis"
 require "rack/healthcheck/checks/http_request"
-require "rack/healthcheck/checks/http"
 require "rack/healthcheck/checks/one_signal"
 require "rack/healthcheck/checks/pusher"
 require "rack/healthcheck/checks/twilio"
@@ -70,21 +69,22 @@ module Rack
 
         def check_result(check, position, diagnostic)
           entry = check.to_hash.slice(*PUBLIC_FIELDS)
-          entry.merge!(http_fields(check))
+          add_http_fields(entry, check)
           diagnostic&.call("check_failed", position) if false.equal?(entry.fetch(:status) { entry["status"] })
           entry
         end
 
-        # Only the built-in HTTP check contributes fields beyond the allowlist, and only validated values.
-        # Module#=== is used because an arbitrary object can override is_a?.
-        def http_fields(check)
-          return {} unless Checks::HTTP === check
+        def add_http_fields(entry, check)
+          # Class#=== avoids a custom check's overridable #is_a?.
+          return unless Checks::HTTPRequest === check # rubocop:disable Style/CaseEquality
 
-          result = check.http_result
-          fields = {}
-          fields[:http_status] = result[:http_status] if Checks::HTTP.valid_status?(result[:http_status])
-          fields[:error_code] = result[:error_code] if Checks::HTTP::ERROR_CODES.include?(result[:error_code])
-          fields
+          status, reason = check.__send__(:http_diagnostics)
+          case status
+          when Integer
+            entry[:http_status] = status if (100..599).cover?(status)
+          when nil
+            entry[:error_code] = reason if :timeout.equal?(reason) || :connection_error.equal?(reason)
+          end
         end
 
         def perform(diagnostic)
