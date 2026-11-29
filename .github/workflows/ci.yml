@@ -59,6 +59,19 @@ jobs:
           override_pr: ${{ github.event.pull_request.number }}
           version: v11.3.2
           fail_ci_if_error: true
+      # Test results (JUnit XML) use the same tokenless PR namespace as the coverage upload above.
+      - name: Upload test results to Codecov without credentials
+        if: ${{ !cancelled() && matrix.primary && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          files: rspec.xml
+          disable_search: true
+          override_branch: ${{ github.event.pull_request.head.repo.full_name == github.repository && format('pr{0}:{1}', github.event.pull_request.number, github.head_ref) || '' }}
+          override_pr: ${{ github.event.pull_request.number }}
+          version: v11.3.2
+          fail_ci_if_error: true
       - name: Run Rack, Rails, and Hanami HTTP smoke tests
         if: matrix.primary
         timeout-minutes: 10
