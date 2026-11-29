@@ -34,7 +34,7 @@
 
 The `400`, `401`, and `404` responses do not run any checks. Detailed responses use `Cache-Control: no-store`.
 
-Authenticated detailed checks now emit sanitized warnings to the host's Rack logger or error stream. The warnings use stable categories and one-based check positions when applicable, with no exception details. HTTP responses are unchanged by logging.
+Authenticated detailed checks now emit sanitized warnings to the host's Rack logger or error stream. The warnings use stable categories and one-based check positions when applicable, with no exception details. Logging failures do not replace the HTTP response.
 
 ### Compatibility
 

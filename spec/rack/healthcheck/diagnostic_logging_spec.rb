@@ -15,7 +15,7 @@ RSpec.describe "Server-side healthcheck diagnostics" do
   let(:errors) { StringIO.new }
 
   before do
-    stub_const("Rack::Healthcheck::Middleware::DIAGNOSTIC_WAIT", 5)
+    stub_const("Rack::Healthcheck::DiagnosticReporter::DIAGNOSTIC_WAIT", 5)
     allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
     configuration.basic_auth = { credentials: "monitor:synthetic-monitor-secret" }
     allow(logger).to receive(:warn) { |message| messages << message }
@@ -154,24 +154,30 @@ RSpec.describe "Server-side healthcheck diagnostics" do
     expect(errors.string).to be_empty
   end
 
-  it "does not hold the response or start a second sink write behind a blocked logger" do
-    stub_const("Rack::Healthcheck::Middleware::DIAGNOSTIC_WAIT", 0.1)
+  it "skips warnings while a writer is blocked and resumes after it finishes" do
+    stub_const("Rack::Healthcheck::DiagnosticReporter::DIAGNOSTIC_WAIT", 0.1)
     configuration.checks = [failing_worker(IOError)]
     started = Queue.new
     released = Queue.new
     allow(logger).to receive(:warn) do |message|
       messages << message
-      started << Thread.current
-      released.pop
+      if messages.size == 1
+        started << Thread.current
+        raise "test gate timed out" unless released.pop(timeout: 5)
+      end
     end
 
     caller_thread = Thread.new { request }
-    writer = started.pop(timeout: 5)
-    expect(writer).not_to be_nil
-    expect(caller_thread.join(1)).not_to be_nil
-    expect_generic_error(caller_thread.value)
+    writer = started.pop(timeout: 5) || raise("diagnostic writer did not start")
+    expect_generic_error(caller_thread.join(1)&.value)
     expect_generic_error(request)
     expect(messages).to eq(["rack-healthcheck failure=worker_error check=1"])
+
+    released << true
+    expect(writer.join(5)).not_to be_nil
+    stub_const("Rack::Healthcheck::DiagnosticReporter::DIAGNOSTIC_WAIT", 5)
+    expect_generic_error(request)
+    expect(messages).to eq(["rack-healthcheck failure=worker_error check=1"] * 2)
   ensure
     released << true << true
     writer&.join(5)
