@@ -100,7 +100,8 @@ module Rack
         end
 
         def run_check(check, position, diagnostic)
-          check.run
+          # Workers inherit the request mask; enable interrupts only during the probe.
+          Thread.handle_interrupt(Object => :immediate) { check.run }
         rescue Timeout::Error
           diagnostic&.call("worker_timeout", position)
           # A probe timeout is not a deadline raised in the request thread.
