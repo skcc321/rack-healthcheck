@@ -70,10 +70,21 @@ module Rack
 
         def check_result(check, position, diagnostic)
           entry = check.to_hash.slice(*PUBLIC_FIELDS)
-          # Only the built-in HTTP check supplies these fields, so a custom hash cannot spoof them.
-          entry.merge!(check.http_result) if check.is_a?(Checks::HTTP)
+          entry.merge!(http_fields(check))
           diagnostic&.call("check_failed", position) if false.equal?(entry.fetch(:status) { entry["status"] })
           entry
+        end
+
+        # Only the built-in HTTP check contributes fields beyond the allowlist, and only validated values.
+        # Module#=== is used because an arbitrary object can override is_a?.
+        def http_fields(check)
+          return {} unless Checks::HTTP === check
+
+          result = check.http_result
+          fields = {}
+          fields[:http_status] = result[:http_status] if Checks::HTTP.valid_status?(result[:http_status])
+          fields[:error_code] = result[:error_code] if Checks::HTTP::ERROR_CODES.include?(result[:error_code])
+          fields
         end
 
         def perform(diagnostic)

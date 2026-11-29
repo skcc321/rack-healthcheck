@@ -115,6 +115,20 @@ describe "Rack response contract" do
       end
     end
 
+    it "does not let a spoofed type test or an overridden http_result add output" do
+      spoof = double(run: nil, keep_in_pool?: true, to_hash: { name: "spoof", status: true },
+                     is_a?: true, http_result: { http_status: 200, url: "fake-secret" })
+      subclass = Class.new(Rack::Healthcheck::Checks::HTTP) do
+        def http_result = { http_status: 999, error_code: "fake-secret", url: "fake-secret", details: "fake-secret" }
+      end
+      configuration.checks = [spoof, subclass.new("sub") { [200, nil] }]
+
+      checks = JSON.parse(request.get("/healthcheck/complete", auth).body).fetch("checks")
+
+      expect(checks.first).to eq("name" => "spoof", "status" => true)
+      expect(checks.last).to include("name" => "sub").and(satisfy { |entry| (entry.keys - %w[name type status optional time]).empty? })
+    end
+
     it "does not invoke the request callable until authenticated diagnostics run" do
       calls = Queue.new
       configuration.checks = [Rack::Healthcheck::Checks::HTTP.new("upstream") do

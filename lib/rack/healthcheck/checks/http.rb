@@ -8,6 +8,12 @@ module Rack
   module Healthcheck
     module Checks
       class HTTP < Base
+        ERROR_CODES = %w[unexpected_status body_assertion_failed timeout transport_error invalid_response].freeze
+
+        def self.valid_status?(code)
+          HTTPProbe.valid_status?(code)
+        end
+
         def initialize(name, url: nil, optional: false, expected_status: 200..299, body_assertion: nil, &request)
           raise ArgumentError, "Specify exactly one of url or a request block" if url.nil? == request.nil?
           raise ArgumentError, "body_assertion must respond to call" unless body_assertion.nil? || body_assertion.respond_to?(:call)
