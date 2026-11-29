@@ -70,7 +70,8 @@ module Rack
           finished = Queue.new
           threads = Rack::Healthcheck.configuration.checks.map do |check|
             thread = Thread.new do
-              check.run
+              # Thread.new inherits the request mask. Allow interrupts only while running the probe.
+              Thread.handle_interrupt(Object => :immediate) { check.run }
             rescue Timeout::Error
               # A probe timeout is not a deadline raised in the request thread.
               raise ProbeTimeout, "Health check timed out", cause: nil

@@ -159,12 +159,22 @@ describe "Concurrent requests to the detailed healthcheck" do
     failing = failing_probe(IOError.new("worker failed")) { await_gate(secondary_started) }
     configuration.checks = [failing, blocking_probe]
 
+    drain_started = Queue.new
+    drained = Queue.new
+    finished = Queue.new
+    # Instrument only Complete's completion queue; the real pop still does the waiting.
+    stub_const("Rack::Healthcheck::Actions::Complete::Queue", class_double(Queue, new: finished))
+    allow(finished).to receive(:pop).and_wrap_original do |pop|
+      drain_started << true if drained.empty?
+      pop.call.tap { |completion| drained << completion }
+    end
     request = run_complete_action
-    expect(request.join(0.25)).to be_nil
+    await_gate(drain_started)
     request.raise(Timeout::Error, "request timed out")
-    expect(request.join(0.25)).to be_nil
+    expect(request.pending_interrupt?(Timeout::Error)).to be(true)
     release << true
-    expect { request.value }.to raise_error(Timeout::Error, "request timed out")
+    expect { request.join(5) }.to raise_error(Timeout::Error, "request timed out")
+    expect(drained.size).to eq(2)
   ensure
     release << true
     begin
