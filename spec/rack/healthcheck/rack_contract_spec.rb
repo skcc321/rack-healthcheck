@@ -152,6 +152,22 @@ describe "Rack response contract" do
         expect(entry.fetch("error_code")).to eq("connection_error")
       end
 
+      Rack::Healthcheck::Checks::ErrorCode::CODES.each do |code|
+        it "publishes the vocabulary code #{code}" do
+          _, entry = report_for({ error_code: code })
+
+          expect(entry.fetch("error_code")).to eq(code.to_s)
+        end
+      end
+
+      %i[auth_error dns_error tls_error].each do |code|
+        it "never publishes #{code}" do
+          _, entry = report_for({ error_code: code })
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+        end
+      end
+
       [100, 599].each do |status|
         it "publishes the boundary http_status #{status}" do
           _, entry = report_for({ http_status: status })

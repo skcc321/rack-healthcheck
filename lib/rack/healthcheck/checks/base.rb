@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "rack/healthcheck/checks/error_code"
+
 module Rack
   module Healthcheck
     module Checks
@@ -43,7 +45,7 @@ module Rack
 
         # Facts about the last run that a check offers for the detailed report. The consumer validates them.
         def public_diagnostics
-          {}
+          @error_code ? { error_code: @error_code } : {}
         end
 
         def keep_in_pool?
@@ -66,11 +68,37 @@ module Rack
 
         def check
           @details = nil
+          @error_code = nil
           yield
           @status = true
-        rescue StandardError => e
-          @details = e.message.split("\n").first
+        rescue StandardError, LoadError => e
           @status = false
+          @details = e.message.split("\n").first
+          @error_code = safe_error_code_for(e)
+        end
+
+        # What a failure means, as one of ErrorCode::CODES or nil. The default knows only Ruby's own network
+        # failures and LoadError; a check overrides it to add what its client's exceptions mean.
+        def error_code_for(error)
+          classify_error(error)
+        end
+
+        # Classification must never replace the failure it describes. If a check's own hook fails (for example its
+        # client library is not loaded), fall back to what Ruby alone can tell.
+        def safe_error_code_for(error)
+          error_code_for(error)
+        rescue StandardError, LoadError
+          begin
+            ErrorCode.classify(error)
+          rescue StandardError
+            nil
+          end
+        end
+
+        # Helper for #error_code_for: pass the classes of this check's client under timeout:, connection_error: or
+        # misconfigured:. See ErrorCode.classify.
+        def classify_error(error, **client_classes)
+          ErrorCode.classify(error, **client_classes)
         end
 
         def http_get(url, limit = 3, &observe_response)
