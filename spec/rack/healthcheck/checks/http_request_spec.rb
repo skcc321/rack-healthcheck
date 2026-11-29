@@ -96,14 +96,14 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
 
     describe "upstream diagnostics" do
       def diagnostics
-        http_request_check.send(:http_diagnostics)
+        http_request_check.diagnostics
       end
 
       it "records the status of a response that fails the body match" do
         allow(response).to receive(:body).and_return("something")
         run_it
 
-        expect([http_request_check.status, diagnostics]).to eq([false, [200, nil]])
+        expect([http_request_check.status, diagnostics]).to eq([false, { http_status: 200 }])
       end
 
       it "records only the final status after a redirect" do
@@ -112,7 +112,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         allow(Net::HTTP).to receive(:start).and_return(redirect, response)
         run_it
 
-        expect([http_request_check.status, diagnostics]).to eq([true, [200, nil]])
+        expect([http_request_check.status, diagnostics]).to eq([true, { http_status: 200 }])
       end
 
       it "records no upstream status when redirects are exhausted" do
@@ -121,7 +121,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         allow(Net::HTTP).to receive(:start).and_return(redirect)
         run_it
 
-        expect([http_request_check.status, diagnostics]).to eq([false, [nil, nil]])
+        expect([http_request_check.status, diagnostics]).to eq([false, {}])
       end
 
       it "records the final 503 after a redirect and fails" do
@@ -131,7 +131,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         allow(Net::HTTP).to receive(:start).and_return(redirect, unavailable)
         run_it
 
-        expect([http_request_check.status, diagnostics]).to eq([false, [503, nil]])
+        expect([http_request_check.status, diagnostics]).to eq([false, { http_status: 503 }])
       end
 
       it "records a timeout after a redirect without a status" do
@@ -146,7 +146,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         end
         run_it
 
-        expect([http_request_check.status, diagnostics]).to eq([false, [nil, :timeout]])
+        expect([http_request_check.status, diagnostics]).to eq([false, { error_code: :timeout }])
       end
 
       it "records no upstream status for a redirect without a location" do
@@ -154,7 +154,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         allow(Net::HTTP).to receive(:start).and_return(redirect)
         run_it
 
-        expect([http_request_check.status, diagnostics]).to eq([false, [nil, nil]])
+        expect([http_request_check.status, diagnostics]).to eq([false, {}])
       end
 
       {
@@ -167,7 +167,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
           allow(Net::HTTP).to receive(:start).and_raise(error, "private context")
           run_it
 
-          expect([http_request_check.status, diagnostics]).to eq([false, [nil, code]])
+          expect([http_request_check.status, diagnostics]).to eq([false, { error_code: code }])
         end
       end
     end

@@ -130,12 +130,22 @@ describe "Rack response contract" do
       expect(JSON.parse(recovered.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time http_status])
     end
 
+    it "keeps only allowlisted fields from a check's diagnostics" do
+      custom = double(run: nil, keep_in_pool?: true, to_hash: { name: "custom", type: "CACHE", status: true, optional: false, time: 0.0 },
+                      diagnostics: { http_status: 204, url: "http://fake-secret", details: "fake-secret" })
+      configuration.checks = [custom]
+
+      response = request.get("/healthcheck/complete", auth)
+
+      expect(JSON.parse(response.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time http_status])
+      expect(response.body).not_to include("fake-secret")
+    end
+
     it "projects string-keyed custom results without exposing unrecognized output" do
       result = { "name" => "custom", "type" => "CACHE", "status" => true, "optional" => false, "time" => 0.0,
                  "details" => { "message" => "fake-secret" }, "debug" => "fake-secret",
                  "http_status" => 201, "error_code" => "timeout", http_status: 201, error_code: "timeout" }
-      custom = double(run: nil, keep_in_pool?: true, to_hash: result, http_diagnostics: [201, nil])
-      allow(custom).to receive(:is_a?).with(Rack::Healthcheck::Checks::HTTPRequest).and_return(true)
+      custom = double(run: nil, keep_in_pool?: true, to_hash: result)
       configuration.checks = [custom]
 
       response = request.get("/healthcheck/complete", auth)

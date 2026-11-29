@@ -26,9 +26,10 @@ module Rack
       class Complete < Base
         REQUEST_LOCK = Mutex.new
         PUBLIC_FIELDS = %i[name type status optional time].flat_map { |key| [key, key.to_s.freeze] }.freeze
+        DIAGNOSTIC_FIELDS = %i[http_status error_code].freeze
         class ProbeTimeout < StandardError; end
 
-        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS, :ProbeTimeout
+        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS, :DIAGNOSTIC_FIELDS, :ProbeTimeout
 
         def get(&diagnostic)
           # Checks share mutable state. Keep the lock until the response has been serialized.
@@ -69,22 +70,17 @@ module Rack
 
         def check_result(check, position, diagnostic)
           entry = check.to_hash.slice(*PUBLIC_FIELDS)
-          add_http_fields(entry, check)
+          entry.merge!(diagnostics(check))
           diagnostic&.call("check_failed", position) if false.equal?(entry.fetch(:status) { entry["status"] })
           entry
         end
 
-        def add_http_fields(entry, check)
-          # Class#=== avoids a custom check's overridable #is_a?.
-          return unless Checks::HTTPRequest === check # rubocop:disable Style/CaseEquality
+        # Checks describe their own safe diagnostics; only allowlisted keys reach the response.
+        def diagnostics(check)
+          return {} unless check.respond_to?(:diagnostics)
 
-          status, reason = check.__send__(:http_diagnostics)
-          case status
-          when Integer
-            entry[:http_status] = status if (100..599).cover?(status)
-          when nil
-            entry[:error_code] = reason if :timeout.equal?(reason) || :connection_error.equal?(reason)
-          end
+          extra = check.diagnostics
+          extra.is_a?(Hash) ? extra.slice(*DIAGNOSTIC_FIELDS) : {}
         end
 
         def perform(diagnostic)

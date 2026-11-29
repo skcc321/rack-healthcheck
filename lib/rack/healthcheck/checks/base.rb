@@ -41,6 +41,11 @@ module Rack
           }.compact
         end
 
+        # Extra fields that are safe to expose in the authenticated /complete report.
+        def diagnostics
+          {}
+        end
+
         def keep_in_pool?
           (!optional && status == true) || optional
         end
