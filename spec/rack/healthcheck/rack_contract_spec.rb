@@ -126,6 +126,35 @@ describe "Rack response contract" do
         .to eq([500, "text/plain", "no-store", "Internal Server Error"])
     end
 
+    it "lets a real probe-local timeout fire without preventing a later request" do
+      attempts = Queue.new
+      attempts << :timeout << :recover
+      blocked = Queue.new
+      timed_out = Queue.new
+      check = double(keep_in_pool?: true, to_hash: { name: "service", status: true })
+      allow(check).to receive(:run) do
+        Thread.current.report_on_exception = false
+        if attempts.pop(true) == :timeout
+          # The fallback bounds the regression on a worker that masks the timeout.
+          Timeout.timeout(0.05) { blocked.pop(timeout: 1) }
+        end
+      rescue Timeout::Error
+        timed_out << true
+        raise
+      end
+      configuration.checks = [check]
+
+      response = request.get("/healthcheck/complete", auth)
+
+      expect([response.status, response["content-type"], response["cache-control"], response.body])
+        .to eq([500, "text/plain", "no-store", "Internal Server Error"])
+      expect(timed_out.size).to eq(1)
+
+      recovered = request.get("/healthcheck/complete", auth)
+      expect(recovered.status).to eq(200)
+      expect(JSON.parse(recovered.body)).to include("status" => true, "checks" => [{ "name" => "service", "status" => true }])
+    end
+
     it "propagates a deadline raised in the HTTP request thread" do
       started = Queue.new
       release = Queue.new
