@@ -108,7 +108,7 @@ Alternatively, set `config.basic_auth = { credentials: ENV["HEALTHCHECK_CREDENTI
 
 The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Use exactly one form with the shown symbol keys and no extras. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing or invalid configuration returns `404`; with valid configuration, missing or incorrect credentials return `401` with a Basic challenge, while Rack can return `400` for a malformed or unsupported authorization request. None of these responses starts any checks. The credential pair protects only `/complete` and applies to all mounts in the process.
 
-Rack decodes the credentials. The verifier keeps the configured pair in memory and uses Rack’s timing-safe comparison for both values, without skipping the password check when the username differs. Use a dedicated, high-entropy monitoring password and do not log the configuration or request headers.
+Rack decodes the credentials. The verifier keeps the configured pair in memory and uses Rack’s timing-safe comparison for both values, without skipping the password check when the username differs. The comparison does not hide differences in credential length. Use a dedicated, high-entropy monitoring password and do not log the configuration or request headers.
 
 **Migration:** Keep unauthenticated liveness monitors on `GET /healthcheck`. For dependency monitoring, provision a strong, unique password, forward the `Authorization` header, restrict access to authorized clients, and verify both rejected and authenticated requests through your ingress.
 

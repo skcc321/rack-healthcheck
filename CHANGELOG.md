@@ -30,7 +30,7 @@
 - `401` with `WWW-Authenticate` — the endpoint is configured, but credentials are missing or incorrect.
 - `400` — Rack rejected a malformed or unsupported authorization request.
 - `200` / `503` — authenticated dependency report. A failed required check returns `503`; an optional failure is reported but does not by itself change the status from `200`.
-- `500` — a generic response for an unexpected probe or serialization error, without the raw error text. Request timeouts still propagate to the host's timeout handler.
+- `500` — a generic response for an unexpected probe or serialization error, without the raw error text. An unhandled timeout from a check also gets this response. A deadline raised in the HTTP request thread still propagates to the host's timeout handler.
 
 The `400`, `401`, and `404` responses do not run any checks. Detailed responses use `Cache-Control: no-store`.
 

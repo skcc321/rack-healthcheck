@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "timeout"
 require "rack/healthcheck/actions/base"
 require "rack/healthcheck/checks/active_record"
 require "rack/healthcheck/checks/sequel"
@@ -25,7 +26,9 @@ module Rack
       class Complete < Base
         REQUEST_LOCK = Mutex.new
         PUBLIC_FIELDS = %i[name type status optional time].flat_map { |key| [key, key.to_s.freeze] }.freeze
-        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS
+        class ProbeTimeout < StandardError; end
+
+        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS, :ProbeTimeout
 
         def get
           # Checks share mutable state. Keep the lock until the response has been serialized.
@@ -68,6 +71,9 @@ module Rack
           threads = Rack::Healthcheck.configuration.checks.map do |check|
             thread = Thread.new do
               check.run
+            rescue Timeout::Error
+              # A probe timeout is not a deadline raised in the request thread.
+              raise ProbeTimeout, "Health check timed out", cause: nil
             ensure
               finished << true
             end

@@ -112,15 +112,47 @@ describe "Rack response contract" do
       expect(response.body).to eq("Internal Server Error")
     end
 
-    it "does not turn a request timeout into a generic 500" do
+    it "returns a generic error when a check times out" do
       check = double
       allow(check).to receive(:run) do
         Thread.current.report_on_exception = false
-        raise Timeout::Error, "fake-timeout"
+        raise Net::ReadTimeout, "private probe context"
       end
       configuration.checks = [check]
 
-      expect { request.get("/healthcheck/complete", auth) }.to raise_error(Timeout::Error, "fake-timeout")
+      response = request.get("/healthcheck/complete", auth)
+
+      expect([response.status, response["content-type"], response["cache-control"], response.body])
+        .to eq([500, "text/plain", "no-store", "Internal Server Error"])
+    end
+
+    it "propagates a deadline raised in the HTTP request thread" do
+      started = Queue.new
+      release = Queue.new
+      check = double
+      allow(check).to receive(:run) do
+        started << true
+        raise "test gate timed out" unless release.pop(timeout: 5)
+      end
+      configuration.checks = [check]
+      client = request
+      credentials = auth
+      thread = Thread.new do
+        Thread.current.report_on_exception = false
+        client.get("/healthcheck/complete", credentials)
+      end
+
+      expect(started.pop(timeout: 5)).to be(true)
+      thread.raise(Timeout::Error, "request deadline")
+      release << true
+      expect { thread.value }.to raise_error(Timeout::Error, "request deadline")
+    ensure
+      release << true
+      begin
+        thread&.join(5)
+      rescue Timeout::Error
+        # The request deadline is asserted above.
+      end
     end
   end
 end
