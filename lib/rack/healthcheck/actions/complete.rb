@@ -30,26 +30,33 @@ module Rack
 
         private_constant :REQUEST_LOCK, :PUBLIC_FIELDS, :ProbeTimeout
 
-        def get
+        def get(&diagnostic)
           # Checks share mutable state. Keep the lock until the response has been serialized.
           REQUEST_LOCK.synchronize do
-            perform
-
-            body = result
-            status = body[:status] ? 200 : 503
-
-            [status, { "content-type" => "application/json" }, [body.to_json]]
+            perform(diagnostic)
+            response(diagnostic)
           end
         end
 
         private
 
-        def result
+        def response(diagnostic)
+          body = result(diagnostic)
+          status = body[:status] ? 200 : 503
+          [status, { "content-type" => "application/json" }, [body.to_json]]
+        rescue Timeout::Error
+          raise
+        rescue StandardError, NotImplementedError
+          diagnostic&.call("report_error")
+          raise
+        end
+
+        def result(diagnostic)
           results = []
           status = true
-          Rack::Healthcheck.configuration.checks.each do |check|
+          Rack::Healthcheck.configuration.checks.each.with_index(1) do |check, position|
             status = status == true && check.keep_in_pool?
-            results << check.to_hash.slice(*PUBLIC_FIELDS)
+            results << check_result(check, position, diagnostic)
           end
 
           {
@@ -60,21 +67,25 @@ module Rack
           }
         end
 
-        def perform
-          # Do not let an asynchronous timeout interrupt worker registration or cleanup.
-          Thread.handle_interrupt(Object => :never) { perform_checks }
+        def check_result(check, position, diagnostic)
+          entry = check.to_hash.slice(*PUBLIC_FIELDS)
+          diagnostic&.call("check_failed", position) if false.equal?(entry.fetch(:status) { entry["status"] })
+          entry
         end
 
-        def perform_checks
+        def perform(diagnostic)
+          # Do not let an asynchronous timeout interrupt worker registration or cleanup.
+          Thread.handle_interrupt(Object => :never) { perform_checks(diagnostic) }
+        end
+
+        def perform_checks(diagnostic)
           started = 0
           finished = Queue.new
-          threads = Rack::Healthcheck.configuration.checks.map do |check|
+          threads = Rack::Healthcheck.configuration.checks.map.with_index(1) do |check, position|
             thread = Thread.new do
-              # Thread.new inherits the request mask. Allow interrupts only while running the probe.
-              Thread.handle_interrupt(Object => :immediate) { check.run }
-            rescue Timeout::Error
-              # A probe timeout is not a deadline raised in the request thread.
-              raise ProbeTimeout, "Health check timed out", cause: nil
+              # Suppress Ruby's raw exception report for this worker only.
+              Thread.current.report_on_exception = false
+              run_check(check, position, diagnostic)
             ensure
               finished << true
             end
@@ -86,6 +97,18 @@ module Rack
         ensure
           # Wait for outstanding checks without re-raising their errors during cleanup.
           started.times { finished.pop }
+        end
+
+        def run_check(check, position, diagnostic)
+          # Workers inherit the request mask; enable interrupts only during the probe.
+          Thread.handle_interrupt(Object => :immediate) { check.run }
+        rescue Timeout::Error
+          diagnostic&.call("worker_timeout", position)
+          # A probe timeout is not a deadline raised in the request thread.
+          raise ProbeTimeout, "Health check timed out", cause: nil
+        rescue StandardError, NotImplementedError
+          diagnostic&.call("worker_error", position)
+          raise
         end
       end
     end

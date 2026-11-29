@@ -2,6 +2,7 @@
 
 require "timeout"
 require "rack/healthcheck/action"
+require "rack/healthcheck/diagnostic_reporter"
 
 module Rack
   module Healthcheck
@@ -31,12 +32,19 @@ module Rack
         headers = { "content-type" => "text/plain", "cache-control" => "no-store" }
         return [404, headers, ["Not Found"]] unless auth
 
-        status, response_headers, body = auth.call(env) { run_complete(action, headers) }
+        status, response_headers, body = auth.call(env) { run_complete(action, headers, env) }
         [status, response_headers.merge("cache-control" => "no-store"), body]
       end
 
-      def run_complete(action, error_headers)
-        action.get
+      def run_complete(action, error_headers, env)
+        events = Queue.new
+        response = complete_result(action, error_headers) { |category, position| events << [category, position] }
+        DiagnosticReporter.call(events, env["rack.logger"], env["rack.errors"])
+        response
+      end
+
+      def complete_result(action, error_headers, &)
+        action.get(&)
       rescue Timeout::Error
         # Let the host's own timeout handling see request deadlines.
         raise

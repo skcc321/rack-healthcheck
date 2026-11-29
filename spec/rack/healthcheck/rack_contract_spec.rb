@@ -127,6 +127,7 @@ describe "Rack response contract" do
     end
 
     it "lets a real probe-local timeout fire without preventing a later request" do
+      stub_const("Rack::Healthcheck::DiagnosticReporter::DIAGNOSTIC_WAIT", 5)
       attempts = Queue.new
       attempts << :timeout << :recover
       blocked = Queue.new
@@ -144,11 +145,13 @@ describe "Rack response contract" do
       end
       configuration.checks = [check]
 
-      response = request.get("/healthcheck/complete", auth)
+      errors = StringIO.new
+      response = request.get("/healthcheck/complete", auth.merge("rack.errors" => errors))
 
       expect([response.status, response["content-type"], response["cache-control"], response.body])
         .to eq([500, "text/plain", "no-store", "Internal Server Error"])
       expect(timed_out.size).to eq(1)
+      expect(errors.string).to eq("rack-healthcheck failure=worker_timeout check=1\n")
 
       recovered = request.get("/healthcheck/complete", auth)
       expect(recovered.status).to eq(200)
