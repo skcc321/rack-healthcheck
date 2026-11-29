@@ -5,9 +5,9 @@ require "redis"
 require "securerandom"
 
 # Runs the Redis check against a real, password-protected Redis server. CI starts one (see .github/workflows/ci.yml);
-# locally start a dedicated server and set REDIS_TEST_URL and REDIS_TEST_PASSWORD, for example
-#   redis-server --port 6379 --requirepass secret --save "" --appendonly no
-#   REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=secret bundle exec rspec
+# locally start the one in spec/compose.yaml and set REDIS_TEST_URL and REDIS_TEST_PASSWORD, for example
+#   docker compose -f spec/compose.yaml up --detach --wait
+#   REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev bundle exec rspec
 # The examples use CLIENT PAUSE and ACL SETUSER, so they need a server of their own. In CI they never skip silently.
 describe Rack::Healthcheck::Checks::Redis, "against a real server" do
   if ENV["REDIS_TEST_URL"].to_s.empty? || ENV["REDIS_TEST_PASSWORD"].to_s.empty?

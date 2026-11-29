@@ -207,7 +207,16 @@ bundle exec rubocop -D
 bundle exec rake build
 ```
 
-The Redis check specs in `spec/rack/healthcheck/checks/redis_server_spec.rb` run against a real, password-protected Redis. CI starts one; locally they are skipped unless you start a dedicated server and set `REDIS_TEST_URL` and `REDIS_TEST_PASSWORD` (the instructions are at the top of that file). They use `CLIENT PAUSE` and `ACL SETUSER`, so do not point them at a shared server.
+The Redis check specs in `spec/rack/healthcheck/checks/redis_server_spec.rb` run against a real, password-protected Redis. CI starts one from `spec/compose.yaml`; locally they are skipped unless you do the same:
+
+```bash
+docker compose -f spec/compose.yaml up --detach --wait
+export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
+bundle exec rspec
+docker compose -f spec/compose.yaml down
+```
+
+The examples use `CLIENT PAUSE` and `ACL SETUSER`, so do not point them at a shared Redis. Set `REDIS_TEST_PORT` if port 6379 is taken (and adjust `REDIS_TEST_URL`).
 
 RSpec generates an HTML coverage report at `coverage/index.html`. GitHub Actions also uploads that directory as the `coverage-report` artifact and sends the machine-readable report to Codecov.
 
