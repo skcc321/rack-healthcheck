@@ -173,6 +173,44 @@ describe "Rack response contract" do
         expect(entry.keys).to contain_exactly(*%w[name type status optional time])
       end
 
+      it "keeps the report when a check's hook raises" do
+        custom = double(run: nil, keep_in_pool?: true, to_hash: { name: "custom", type: "CACHE", status: true, optional: false, time: 0.0 })
+        allow(custom).to receive(:public_diagnostics).and_raise(RuntimeError, "fake-secret")
+        configuration.checks = [custom]
+
+        response = request.get("/healthcheck/complete", auth)
+
+        expect(response.status).to eq(200)
+        expect(JSON.parse(response.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time])
+        expect(response.body).not_to include("fake-secret")
+      end
+
+      it "publishes the value it validated even if the hash changes between reads" do
+        offered = Class.new(Hash) do
+          def [](key)
+            return unless key == :http_status
+
+            @reads = (@reads || 0) + 1
+            @reads == 1 ? 204 : "fake-secret"
+          end
+        end.new
+        response, entry = report_for(offered)
+
+        expect(entry.fetch("http_status")).to eql(204)
+        expect(response.body).not_to include("fake-secret")
+      end
+
+      it "does not trust an object that claims to be an Integer" do
+        liar = Object.new
+        def liar.is_a?(_klass) = true
+        def liar.coerce(other) = [other, 150]
+        def liar.<=>(_other) = 0
+        def liar.to_json(*) = '"fake-secret"'
+        _, entry = report_for({ http_status: liar })
+
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+      end
+
       it "never publishes both fields" do
         _, entry = report_for({ http_status: 503, error_code: :timeout })
 

@@ -28,7 +28,7 @@ module Rack
         PUBLIC_FIELDS = %i[name type status optional time].flat_map { |key| [key, key.to_s.freeze] }.freeze
         # The report owns the trust boundary: a check may offer these fields, but only these values are published.
         DIAGNOSTIC_VALIDATORS = {
-          http_status: ->(value) { value.is_a?(Integer) && (100..599).cover?(value) },
+          http_status: ->(value) { Integer === value && (100..599).cover?(value) }, # rubocop:disable Style/CaseEquality
           error_code: ->(value) { %i[timeout connection_error].include?(value) }
         }.freeze
         class ProbeTimeout < StandardError; end
@@ -79,16 +79,21 @@ module Rack
           entry
         end
 
-        # Checks offer facts; the report validates every value and never publishes both fields.
+        # Checks offer facts; the report treats them as untrusted input. Each value is read once, validated,
+        # and published only if valid. A failing check hook must not fail the whole report.
         def safe_diagnostics(check)
           return {} unless check.respond_to?(:public_diagnostics)
 
           offered = check.public_diagnostics
-          return {} unless offered.is_a?(Hash)
+          return {} unless Hash === offered # rubocop:disable Style/CaseEquality
 
-          safe = DIAGNOSTIC_VALIDATORS.select { |field, valid| offered.key?(field) && valid.call(offered[field]) }
-                                      .to_h { |field, _| [field, offered[field]] }
+          safe = DIAGNOSTIC_VALIDATORS.each_with_object({}) do |(field, valid), published|
+            value = offered[field]
+            published[field] = value if valid.call(value)
+          end
           safe.key?(:http_status) ? safe.slice(:http_status) : safe
+        rescue StandardError
+          {}
         end
 
         def perform(diagnostic)

@@ -99,6 +99,10 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
         http_request_check.public_diagnostics
       end
 
+      it "offers nothing before the first run" do
+        expect(http_request_check.public_diagnostics).to eq({})
+      end
+
       it "records the status of a response that fails the body match" do
         allow(response).to receive(:body).and_return("something")
         run_it
@@ -160,7 +164,8 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
       {
         Net::ReadTimeout => :timeout, Errno::ETIMEDOUT => :timeout, Net::OpenTimeout => :timeout,
         Net::WriteTimeout => :timeout, IO::TimeoutError => :timeout,
-        Errno::ECONNREFUSED => :connection_error, SocketError => :connection_error, EOFError => :connection_error,
+        Errno::ECONNREFUSED => :connection_error, Errno::ECONNRESET => :connection_error,
+        SocketError => :connection_error, EOFError => :connection_error,
         OpenSSL::SSL::SSLError => :connection_error
       }.each do |error, code|
         it "classifies #{error} as #{code} without a status" do
