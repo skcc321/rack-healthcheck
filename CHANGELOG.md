@@ -34,6 +34,8 @@
 
 The `400`, `401`, and `404` responses do not run any checks. Detailed responses use `Cache-Control: no-store`.
 
+Authenticated detailed checks now emit sanitized warnings to the host's Rack logger or error stream. The warnings use stable categories and one-based check positions when applicable, with no exception details. HTTP responses are unchanged by logging.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.

@@ -174,6 +174,10 @@ Example response:
 
 This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits `url`, `details`, and nonstandard check result fields. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or `details` must switch to status and use private application diagnostics for troubleshooting.
 
+On authenticated detailed requests, rack-healthcheck sends best-effort warnings to the host's `rack.logger`, or to `rack.errors` if no logger is provided. Keep these logs private. Warnings contain a stable category (`check_failed`, `worker_error`, `worker_timeout`, or `report_error`). For check failures, `check=1` denotes the first entry in `config.checks`, not its display name. Report-generation failures have no check identifier. Warnings do not include exception text, check names, connection strings, or request headers. No diagnostic fields are added to the HTTP response.
+
+The sink is called from a separate thread after check workers have drained. The request waits up to 100 ms for the writer and remains subject to host deadlines. A writer can outlive its request, and further warnings are skipped while it is busy. Use a thread-safe sink that remains usable after the response, with its own I/O timeouts. The gem cannot control logging done independently by the host or its sink.
+
 Unknown routes and unsupported methods are passed to the wrapped Rack application.
 
 ### Custom Mount Path
