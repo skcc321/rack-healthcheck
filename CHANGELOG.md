@@ -22,7 +22,7 @@
 
    Alternatively, set `config.basic_auth = { credentials: ENV["HEALTHCHECK_CREDENTIALS"] }` in the same block. That value is a raw `username:password` string, not Base64. Use one form only. Both values must be non-blank printable ASCII; the username cannot contain a colon, but the password can. The gem does not read these variables automatically. The same configuration applies to all mounts in the process.
 3. **HTTPS required.** Send Basic Auth credentials directly to an HTTPS URL; do not rely on an HTTP redirect. Use a unique, high-entropy password from your secret store. The middleware does not enforce TLS: configure it at ingress, protect the hop to the app, forward `Authorization`, and keep it out of logs. Restrict the detailed endpoint to monitoring clients.
-4. Update any JSON consumers to identify checks by `name` and `type`. The detailed HTTP response no longer includes check URLs, `details`, or custom result fields. The per-check fields that can appear are `name`, `type`, `status`, `optional`, and `time`. Do not put secrets in display labels. The Ruby check objects are unchanged; use private application diagnostics for troubleshooting.
+4. Update any JSON consumers to identify checks by `name` and `type`. The detailed HTTP response no longer includes check URLs, `details`, or custom result fields. The common per-check fields are `name`, `type`, `status`, `optional`, and `time`. Do not put secrets in display labels. Existing Ruby check methods are unchanged; `Checks::Base` gains one additive method, `#public_diagnostics` (empty by default). Use private application diagnostics for troubleshooting.
 
 ### What monitors should expect
 
@@ -35,6 +35,8 @@
 The `400`, `401`, and `404` responses do not run any checks. Detailed responses use `Cache-Control: no-store`.
 
 Authenticated detailed checks now emit sanitized warnings to the host's Rack logger or error stream. The warnings use stable categories and one-based check positions when applicable, with no exception details. Logging failures do not replace the HTTP response.
+
+`Checks::HTTPRequest` adds optional, sanitized fields to the authenticated report: integer `http_status` for the final upstream response, or `error_code` (`"timeout"` or `"connection_error"`) for a transport failure without a final response. No configuration change is needed. Body matching, redirects, and required/optional health decisions are unchanged.
 
 ### Compatibility
 

@@ -35,14 +35,12 @@ describe "Rack response contract" do
     let(:configuration) { Rack::Healthcheck::Configuration.new }
     let(:auth) { { "HTTP_AUTHORIZATION" => "Basic #{['monitor:example-password'].pack('m0')}" } }
 
-    def failing_check(optional:)
+    def http_request_check(optional:)
       options = {
         url: "https://user:fake-url-secret@example.test/health?key=fake-query-secret",
         service_type: "INTERNAL_SERVICE", expected_result: "LIVE", optional: optional
       }
-      Rack::Healthcheck::Checks::HTTPRequest.new("service", options).tap do |check|
-        allow(check).to receive(:http_get).and_raise(IOError, "unavailable: fake-exception-secret")
-      end
+      Rack::Healthcheck::Checks::HTTPRequest.new("service", options)
     end
 
     before do
@@ -60,7 +58,8 @@ describe "Rack response contract" do
     end
 
     it "reports a failing optional check without marking the endpoint unhealthy" do
-      configuration.checks = [failing_check(optional: true)]
+      configuration.checks = [http_request_check(optional: true)]
+      allow(Net::HTTP).to receive(:start).and_raise(IOError, "unavailable: fake-exception-secret")
 
       response = request.get("/healthcheck/complete", auth)
       body = JSON.parse(response.body)
@@ -71,8 +70,9 @@ describe "Rack response contract" do
     end
 
     it "fails on a required check, omitting URLs and error details without changing the check's own result" do
-      check = failing_check(optional: false)
+      check = http_request_check(optional: false)
       configuration.checks = [check]
+      allow(Net::HTTP).to receive(:start).and_raise(IOError, "unavailable: fake-exception-secret")
 
       response = request.get("/healthcheck/complete", auth)
       result = JSON.parse(response.body).fetch("checks").first
@@ -83,14 +83,175 @@ describe "Rack response contract" do
 
       expect(result).not_to have_key("url")
       expect(result).not_to have_key("details")
+      expect(result).not_to have_key("http_status")
+      expect(result.fetch("error_code")).to eq("connection_error")
       expect(response.body).not_to include("fake-url-secret", "fake-query-secret", "fake-exception-secret", "example.test")
       expect(check.to_hash).to include(details: "unavailable: fake-exception-secret")
     end
 
+    [false, true].each do |optional|
+      it "reports an upstream 418 without changing aggregation (optional: #{optional})" do
+        configuration.checks = [http_request_check(optional: optional)]
+        upstream = Net::HTTPClientError.new("1.1", "418", "private-reason-phrase")
+        upstream["x-private"] = "private-header"
+        allow(Net::HTTP).to receive(:start).and_return(upstream)
+
+        response = request.get("/healthcheck/complete", auth)
+        body = JSON.parse(response.body)
+
+        expect(response.status).to eq(optional ? 200 : 503)
+        expect(body.fetch("status")).to be(optional)
+        entry = body.fetch("checks").first
+        expect(entry).to include("status" => false, "optional" => optional)
+        expect(entry.fetch("http_status")).to eql(418)
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time http_status])
+        expect(response.body).not_to include("private-reason-phrase", "private-header", "example.test")
+      end
+    end
+
+    it "replaces a previous upstream status with a timeout reason and clears the reason after recovery" do
+      configuration.checks = [http_request_check(optional: false)]
+      upstream = Net::HTTPOK.new("1.1", "200", "OK")
+      allow(upstream).to receive(:body).and_return("LIVE")
+      allow(Net::HTTP).to receive(:start).and_return(upstream)
+      expect(JSON.parse(request.get("/healthcheck/complete", auth).body).fetch("checks").first).to include("http_status" => 200)
+
+      allow(Net::HTTP).to receive(:start).and_raise(Net::ReadTimeout, "private-timeout-context")
+      failed = request.get("/healthcheck/complete", auth)
+      entry = JSON.parse(failed.body).fetch("checks").first
+      expect(failed.status).to eq(503)
+      expect(entry.fetch("error_code")).to eq("timeout")
+      expect(entry).not_to have_key("http_status")
+      expect(failed.body).not_to include("private-timeout-context")
+
+      allow(Net::HTTP).to receive(:start).and_return(upstream)
+      recovered = request.get("/healthcheck/complete", auth)
+      expect(recovered.status).to eq(200)
+      expect(JSON.parse(recovered.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time http_status])
+    end
+
+    describe "diagnostics offered by a check" do
+      def report_for(offered)
+        custom = double(run: nil, keep_in_pool?: true, to_hash: { name: "custom", type: "CACHE", status: true, optional: false, time: 0.0 },
+                        public_diagnostics: offered)
+        configuration.checks = [custom]
+        response = request.get("/healthcheck/complete", auth)
+        [response, JSON.parse(response.body).fetch("checks").first]
+      end
+
+      it "publishes valid values and drops other keys" do
+        response, entry = report_for({ http_status: 204, url: "http://fake-secret", details: "fake-secret" })
+
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time http_status])
+        expect(response.body).not_to include("fake-secret")
+      end
+
+      it "publishes a valid error code" do
+        _, entry = report_for({ error_code: :connection_error })
+
+        expect(entry.fetch("error_code")).to eq("connection_error")
+      end
+
+      [100, 599].each do |status|
+        it "publishes the boundary http_status #{status}" do
+          _, entry = report_for({ http_status: status })
+
+          expect(entry.fetch("http_status")).to eql(status)
+        end
+      end
+
+      it "publishes a valid error code when the status is invalid" do
+        _, entry = report_for({ http_status: 700, error_code: :timeout })
+
+        expect(entry).to include("error_code" => "timeout")
+        expect(entry).not_to have_key("http_status")
+      end
+
+      it "ignores a string-keyed error_code" do
+        _, entry = report_for({ "error_code" => :timeout })
+
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+      end
+
+      it "keeps the report when a check's hook raises" do
+        custom = double(run: nil, keep_in_pool?: true, to_hash: { name: "custom", type: "CACHE", status: true, optional: false, time: 0.0 })
+        allow(custom).to receive(:public_diagnostics).and_raise(RuntimeError, "fake-secret")
+        configuration.checks = [custom]
+
+        response = request.get("/healthcheck/complete", auth)
+
+        expect(response.status).to eq(200)
+        expect(JSON.parse(response.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time])
+        expect(response.body).not_to include("fake-secret")
+      end
+
+      it "publishes the value it validated even if the hash changes between reads" do
+        offered = Class.new(Hash) do
+          def [](key)
+            return unless key == :http_status
+
+            @reads = (@reads || 0) + 1
+            @reads == 1 ? 204 : "fake-secret"
+          end
+        end.new
+        response, entry = report_for(offered)
+
+        expect(entry.fetch("http_status")).to eql(204)
+        expect(response.body).not_to include("fake-secret")
+      end
+
+      it "does not trust an object that claims to be an Integer" do
+        liar = Object.new
+        def liar.is_a?(_klass) = true
+        def liar.coerce(other) = [other, 150]
+        def liar.<=>(_other) = 0
+        def liar.to_json(*) = '"fake-secret"'
+        _, entry = report_for({ http_status: liar })
+
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+      end
+
+      it "never publishes both fields" do
+        _, entry = report_for({ http_status: 503, error_code: :timeout })
+
+        expect(entry).to include("http_status" => 503)
+        expect(entry).not_to have_key("error_code")
+      end
+
+      [99, 600, "200", 200.0, nil, { password: "fake-secret" }, Float::NAN].each do |value|
+        it "drops http_status #{value.inspect}" do
+          response, entry = report_for({ http_status: value })
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+          expect(response.status).to eq(200)
+        end
+      end
+
+      ["fake-secret", :fake_secret, nil, 504, "timeout"].each do |value|
+        it "drops error_code #{value.inspect}" do
+          response, entry = report_for({ error_code: value })
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+          expect(response.body).not_to include("fake-secret", "fake_secret")
+        end
+      end
+
+      ["http_status", [[:http_status, 200]], nil, "fake-secret"].each do |offered|
+        it "ignores non-hash or string-keyed diagnostics #{offered.inspect}" do
+          offered = { "http_status" => 200 } if offered == "http_status"
+          _, entry = report_for(offered)
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+        end
+      end
+    end
+
     it "projects string-keyed custom results without exposing unrecognized output" do
       result = { "name" => "custom", "type" => "CACHE", "status" => true, "optional" => false, "time" => 0.0,
-                 "details" => { "message" => "fake-secret" }, "debug" => "fake-secret" }
-      configuration.checks = [double(run: nil, keep_in_pool?: true, to_hash: result)]
+                 "details" => { "message" => "fake-secret" }, "debug" => "fake-secret",
+                 "http_status" => 201, "error_code" => "timeout", http_status: 201, error_code: "timeout" }
+      custom = double(run: nil, keep_in_pool?: true, to_hash: result)
+      configuration.checks = [custom]
 
       response = request.get("/healthcheck/complete", auth)
 

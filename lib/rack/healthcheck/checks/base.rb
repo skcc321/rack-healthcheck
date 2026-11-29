@@ -41,6 +41,11 @@ module Rack
           }.compact
         end
 
+        # Facts about the last run that a check offers for the detailed report. The consumer validates them.
+        def public_diagnostics
+          {}
+        end
+
         def keep_in_pool?
           (!optional && status == true) || optional
         end
@@ -68,9 +73,20 @@ module Rack
           @status = false
         end
 
-        def http_get(url, limit = 3)
+        def http_get(url, limit = 3, &observe_response)
           raise ArgumentError, "too many HTTP redirects" if limit.zero?
 
+          response = request_http(url)
+          case response
+          when Net::HTTPRedirection
+            http_get(redirect_target(url, response), limit - 1, &observe_response)
+          else
+            observe_response&.call(response)
+            response.is_a?(Net::HTTPSuccess) ? response.body : response.value
+          end
+        end
+
+        def request_http(url)
           uri = URI.parse(url)
           request = Net::HTTP::Get.new(uri)
 
@@ -81,17 +97,8 @@ module Rack
           }
 
           # setting both OpenTimeout and ReadTimeout
-          response = Net::HTTP.start(uri.host, uri.port, options) do |http|
+          Net::HTTP.start(uri.host, uri.port, options) do |http|
             http.request(request)
-          end
-
-          case response
-          when Net::HTTPSuccess, Net::HTTPOK
-            response.body
-          when Net::HTTPRedirection, Net::HTTPMovedPermanently
-            http_get(redirect_target(url, response), limit - 1)
-          else
-            response.value
           end
         end
 
