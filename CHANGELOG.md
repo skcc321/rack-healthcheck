@@ -38,7 +38,7 @@ Authenticated detailed checks now emit sanitized warnings to the host's Rack log
 
 `Checks::HTTPRequest` adds optional, sanitized fields to the authenticated report: integer `http_status` for the final upstream response, or `error_code` for a failure without a final response. Every check can now report an `error_code` when its failure is a recognised Ruby network error or a missing library. The codes are a closed set: `"timeout"`, `"connection_error"` (`Checks::HTTPRequest` also reports DNS and TLS failures this way; they are never reported separately) and `"misconfigured"` (a missing library or adapter). Unrecognised failures report no code. No configuration change is needed. Body matching, redirects, and required/optional health decisions are unchanged.
 
-A check whose library or database adapter cannot be loaded (`LoadError`) is now reported as failed instead of raising out of the middleware. If you wrote a custom check that stored its own `@error_code`, note that `Checks::Base#check` now resets and sets that variable; override the private `error_code_for(error)` instead.
+A check whose library or database adapter cannot be loaded (`LoadError`) is now reported as failed instead of raising out of the middleware. If you wrote a custom check that stored its own `@error_code`, note that `Checks::Base#check` now resets and sets that variable; override the private `error_code_for(error)` instead. It can pass `withhold:` classes (for example a client's authentication failure) to `classify_error`: if one appears anywhere in the failure's cause chain, no code is published, even when the client wrapped it in a connection error.
 
 ### Compatibility
 
