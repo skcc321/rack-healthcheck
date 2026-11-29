@@ -58,6 +58,36 @@ describe Rack::Healthcheck::Checks::ErrorCode do
     expect(classify(wrapped(client_connection, RuntimeError), connection_error: [client_connection])).to eq(:connection_error)
   end
 
+  describe "withhold:" do
+    let(:auth_failure) { Class.new(StandardError) }
+
+    it "publishes no code when a withheld class is the root cause of a connection wrapper" do
+      error = wrapped(client_connection, auth_failure)
+
+      expect(classify(error, connection_error: [client_connection], withhold: [auth_failure])).to be_nil
+    end
+
+    it "publishes no code when the withheld class is the outermost error over a network failure" do
+      expect(classify(wrapped(auth_failure, Errno::ECONNREFUSED), withhold: [auth_failure])).to be_nil
+    end
+
+    it "withholds even when a stdlib timeout is also in the chain" do
+      error = wrapped(auth_failure, Net::ReadTimeout)
+
+      expect(classify(error, withhold: [auth_failure])).to be_nil
+    end
+
+    it "does not withhold unrelated failures" do
+      expect(classify(wrapped(client_connection, Errno::ECONNREFUSED), connection_error: [client_connection],
+                                                                       withhold: [auth_failure])).to eq(:connection_error)
+    end
+
+    it "keeps the previous result when nothing is withheld" do
+      expect(classify(wrapped(client_connection, auth_failure), connection_error: [client_connection]))
+        .to eq(:connection_error)
+    end
+  end
+
   it "recognises a missing library wrapped by a client error" do
     expect(classify(wrapped(client_connection, LoadError), connection_error: [client_connection])).to eq(:misconfigured)
   end

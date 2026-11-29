@@ -96,7 +96,8 @@ module Rack
         end
 
         # Helper for #error_code_for: pass the classes of this check's client under timeout:, connection_error: or
-        # misconfigured:. See ErrorCode.classify.
+        # misconfigured:, and under withhold: the classes (for example authentication failures) that must publish no
+        # code even when wrapped in a connection error. See ErrorCode.classify.
         def classify_error(error, **client_classes)
           ErrorCode.classify(error, **client_classes)
         end
