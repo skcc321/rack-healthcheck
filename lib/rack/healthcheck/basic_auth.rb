@@ -1,12 +1,11 @@
 # frozen_string_literal: true
 
-require "openssl"
 require "rack/auth/basic"
 require "rack/utils"
 
 module Rack
   module Healthcheck
-    # Internal verifier for the detailed route. Never retains the raw credentials.
+    # Internal verifier for the detailed route.
     class BasicAuth
       def self.build(options)
         return unless options.is_a?(Hash)
@@ -36,9 +35,9 @@ module Rack
       private_class_method :new
 
       def initialize(credentials)
-        # An ephemeral key protects the tag without an expensive KDF on each request.
-        @key = OpenSSL::Random.random_bytes(32).freeze
-        @verifier = tag(credentials).freeze
+        username, _, password = credentials.partition(":")
+        @username = username.freeze
+        @password = password.freeze
       end
 
       def call(env, &app)
@@ -50,7 +49,9 @@ module Rack
         handler = Rack::Auth::Basic.new(app, "Healthcheck") do |username, password|
           credentials = "#{username.b}:#{password.b}"
           # Rack decodes the token. Require its canonical encoding without decoding twice.
-          token == [credentials].pack("m0") && Rack::Utils.secure_compare(tag(credentials), @verifier)
+          next false unless token == [credentials].pack("m0")
+
+          matches?(username, password)
         end
         handler.call(env.merge("HTTP_AUTHORIZATION" => authorization))
       end
@@ -61,8 +62,8 @@ module Rack
 
       private
 
-      def tag(credentials)
-        OpenSSL::HMAC.digest("SHA256", @key, credentials)
+      def matches?(username, password)
+        Rack::Utils.secure_compare(username, @username) & Rack::Utils.secure_compare(password, @password)
       end
     end
     private_constant :BasicAuth

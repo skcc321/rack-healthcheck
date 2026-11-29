@@ -86,7 +86,7 @@ describe "Detailed healthcheck access" do
   it "does not include verifier internals or credentials in configuration inspection" do
     configuration.basic_auth = { credentials: "monitor:example:password!" }
 
-    expect(configuration.inspect).not_to match(/@(salt|key|verifier)\b|monitor:example:password!/)
+    expect(configuration.inspect).not_to match(/@(username|password)\b|example:password!/)
   end
 
   describe "a custom mount with valid configuration" do
@@ -153,6 +153,17 @@ describe "Detailed healthcheck access" do
         expect([response.status, response.body]).to eq([200, "host app"])
         expect(checker).not_to have_received(:run)
       end
+    end
+
+    it "compares both configured values even when the username is incorrect" do
+      allow(Rack::Utils).to receive(:secure_compare).and_call_original
+
+      response = request.get(path, "HTTP_AUTHORIZATION" => basic("wrong:example:password!"))
+
+      expect(response.status).to eq(401)
+      expect(Rack::Utils).to have_received(:secure_compare).with("wrong", "monitor").once
+      expect(Rack::Utils).to have_received(:secure_compare).with("example:password!", "example:password!").once
+      expect(checker).not_to have_received(:run)
     end
 
     it "accepts valid credentials with a colon in the password and a case-insensitive scheme" do
