@@ -26,10 +26,14 @@ module Rack
       class Complete < Base
         REQUEST_LOCK = Mutex.new
         PUBLIC_FIELDS = %i[name type status optional time].flat_map { |key| [key, key.to_s.freeze] }.freeze
-        DIAGNOSTIC_FIELDS = %i[http_status error_code].freeze
+        # The report owns the trust boundary: a check may offer these fields, but only these values are published.
+        DIAGNOSTIC_VALIDATORS = {
+          http_status: ->(value) { value.is_a?(Integer) && (100..599).cover?(value) },
+          error_code: ->(value) { %i[timeout connection_error].include?(value) }
+        }.freeze
         class ProbeTimeout < StandardError; end
 
-        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS, :DIAGNOSTIC_FIELDS, :ProbeTimeout
+        private_constant :REQUEST_LOCK, :PUBLIC_FIELDS, :DIAGNOSTIC_VALIDATORS, :ProbeTimeout
 
         def get(&diagnostic)
           # Checks share mutable state. Keep the lock until the response has been serialized.
@@ -70,17 +74,21 @@ module Rack
 
         def check_result(check, position, diagnostic)
           entry = check.to_hash.slice(*PUBLIC_FIELDS)
-          entry.merge!(diagnostics(check))
+          entry.merge!(safe_diagnostics(check))
           diagnostic&.call("check_failed", position) if false.equal?(entry.fetch(:status) { entry["status"] })
           entry
         end
 
-        # Checks describe their own safe diagnostics; only allowlisted keys reach the response.
-        def diagnostics(check)
-          return {} unless check.respond_to?(:diagnostics)
+        # Checks offer facts; the report validates every value and never publishes both fields.
+        def safe_diagnostics(check)
+          return {} unless check.respond_to?(:public_diagnostics)
 
-          extra = check.diagnostics
-          extra.is_a?(Hash) ? extra.slice(*DIAGNOSTIC_FIELDS) : {}
+          offered = check.public_diagnostics
+          return {} unless offered.is_a?(Hash)
+
+          safe = DIAGNOSTIC_VALIDATORS.select { |field, valid| offered.key?(field) && valid.call(offered[field]) }
+                                      .to_h { |field, _| [field, offered[field]] }
+          safe.key?(:http_status) ? safe.slice(:http_status) : safe
         end
 
         def perform(diagnostic)

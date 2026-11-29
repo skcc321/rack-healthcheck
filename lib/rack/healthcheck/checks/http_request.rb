@@ -31,11 +31,12 @@ module Rack
           @config = config
         end
 
-        # Final upstream status, or a fixed reason when the request failed without a response.
-        def diagnostics
-          return { http_status: @http_status } if @http_status.is_a?(Integer) && (100..599).cover?(@http_status)
+        # The final upstream status, or why the request failed without a response.
+        def public_diagnostics
+          return { http_status: @http_status } if @http_status
+          return { error_code: @error_code } if @error_code
 
-          %i[timeout connection_error].include?(@error_code) ? { error_code: @error_code } : {}
+          {}
         end
 
         private

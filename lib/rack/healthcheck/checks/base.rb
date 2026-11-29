@@ -41,8 +41,8 @@ module Rack
           }.compact
         end
 
-        # Extra fields that are safe to expose in the authenticated /complete report.
-        def diagnostics
+        # Facts about the last run that a check offers for the detailed report. The consumer validates them.
+        def public_diagnostics
           {}
         end
 

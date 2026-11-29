@@ -130,15 +130,82 @@ describe "Rack response contract" do
       expect(JSON.parse(recovered.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time http_status])
     end
 
-    it "keeps only allowlisted fields from a check's diagnostics" do
-      custom = double(run: nil, keep_in_pool?: true, to_hash: { name: "custom", type: "CACHE", status: true, optional: false, time: 0.0 },
-                      diagnostics: { http_status: 204, url: "http://fake-secret", details: "fake-secret" })
-      configuration.checks = [custom]
+    describe "diagnostics offered by a check" do
+      def report_for(offered)
+        custom = double(run: nil, keep_in_pool?: true, to_hash: { name: "custom", type: "CACHE", status: true, optional: false, time: 0.0 },
+                        public_diagnostics: offered)
+        configuration.checks = [custom]
+        response = request.get("/healthcheck/complete", auth)
+        [response, JSON.parse(response.body).fetch("checks").first]
+      end
 
-      response = request.get("/healthcheck/complete", auth)
+      it "publishes valid values and drops other keys" do
+        response, entry = report_for({ http_status: 204, url: "http://fake-secret", details: "fake-secret" })
 
-      expect(JSON.parse(response.body).fetch("checks").first.keys).to contain_exactly(*%w[name type status optional time http_status])
-      expect(response.body).not_to include("fake-secret")
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time http_status])
+        expect(response.body).not_to include("fake-secret")
+      end
+
+      it "publishes a valid error code" do
+        _, entry = report_for({ error_code: :connection_error })
+
+        expect(entry.fetch("error_code")).to eq("connection_error")
+      end
+
+      [100, 599].each do |status|
+        it "publishes the boundary http_status #{status}" do
+          _, entry = report_for({ http_status: status })
+
+          expect(entry.fetch("http_status")).to eql(status)
+        end
+      end
+
+      it "publishes a valid error code when the status is invalid" do
+        _, entry = report_for({ http_status: 700, error_code: :timeout })
+
+        expect(entry).to include("error_code" => "timeout")
+        expect(entry).not_to have_key("http_status")
+      end
+
+      it "ignores a string-keyed error_code" do
+        _, entry = report_for({ "error_code" => :timeout })
+
+        expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+      end
+
+      it "never publishes both fields" do
+        _, entry = report_for({ http_status: 503, error_code: :timeout })
+
+        expect(entry).to include("http_status" => 503)
+        expect(entry).not_to have_key("error_code")
+      end
+
+      [99, 600, "200", 200.0, nil, { password: "fake-secret" }, Float::NAN].each do |value|
+        it "drops http_status #{value.inspect}" do
+          response, entry = report_for({ http_status: value })
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+          expect(response.status).to eq(200)
+        end
+      end
+
+      ["fake-secret", :fake_secret, nil, 504, "timeout"].each do |value|
+        it "drops error_code #{value.inspect}" do
+          response, entry = report_for({ error_code: value })
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+          expect(response.body).not_to include("fake-secret", "fake_secret")
+        end
+      end
+
+      ["http_status", [[:http_status, 200]], nil, "fake-secret"].each do |offered|
+        it "ignores non-hash or string-keyed diagnostics #{offered.inspect}" do
+          offered = { "http_status" => 200 } if offered == "http_status"
+          _, entry = report_for(offered)
+
+          expect(entry.keys).to contain_exactly(*%w[name type status optional time])
+        end
+      end
     end
 
     it "projects string-keyed custom results without exposing unrecognized output" do

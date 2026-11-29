@@ -96,7 +96,7 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
 
     describe "upstream diagnostics" do
       def diagnostics
-        http_request_check.diagnostics
+        http_request_check.public_diagnostics
       end
 
       it "records the status of a response that fails the body match" do
