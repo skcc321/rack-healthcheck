@@ -14,6 +14,19 @@ describe Rack::Healthcheck::Checks::Base do
   end
   let(:probe) { probe_class.new }
 
+  it_behaves_like "an error code hook",
+                  -> { probe_class.new },
+                  { Timeout::Error.new => :timeout, Errno::ECONNREFUSED.new => :connection_error,
+                    ArgumentError.new => :misconfigured, RuntimeError.new => nil }
+
+  it "exposes a hook typo to the shared example instead of hiding it" do
+    typo = Class.new(probe_class) { def error_code_for(error) = classify_error(error, connection_errors: [IOError]) }.new
+
+    expect { typo.send(:error_code_for, IOError.new) }.to raise_error(ArgumentError, /connection_errors/)
+    typo.run_with { raise IOError, "x" }
+    expect(typo.public_diagnostics).to eq({ error_code: :connection_error })
+  end
+
   it "offers nothing before a run" do
     expect(probe.public_diagnostics).to eq({})
   end

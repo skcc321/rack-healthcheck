@@ -14,6 +14,12 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
   end
   let(:http_request_check) { described_class.new("name", config) }
 
+  it_behaves_like "an error code hook",
+                  -> { described_class.new("name", config) },
+                  { Net::ReadTimeout.new => :timeout, OpenSSL::SSL::SSLError.new => :connection_error,
+                    Errno::EMFILE.new => :connection_error, SocketError.new => :connection_error,
+                    LoadError.new => :misconfigured, Net::HTTPBadResponse.new => nil }
+
   describe ".new" do
     [nil, "localhost.com", "ftp://localhost.com", "x\nhttp://localhost.com"].each do |invalid_url|
       it "raises InvalidURL for #{invalid_url.inspect}" do

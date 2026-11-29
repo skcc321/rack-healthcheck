@@ -11,6 +11,8 @@ end
 
 require "rack/healthcheck"
 
+require_relative "support/error_code_hook_examples"
+
 RSpec.configure do |config|
   config.example_status_persistence_file_path = "rspec/status.txt"
 
