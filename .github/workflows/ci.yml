@@ -18,6 +18,11 @@ jobs:
     name: Ruby ${{ matrix.ruby }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      # A real Redis with a password for spec/rack/healthcheck/checks/redis_server_spec.rb. Not a secret: the server
+      # only lives for the job and listens on the runner's loopback interface.
+      REDIS_TEST_URL: redis://127.0.0.1:6379
+      REDIS_TEST_PASSWORD: healthcheck-ci-only
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +41,27 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - name: Start Redis for the Redis check specs
+        # Tag and digest: the digest pins the image like the actions above; the tag says what it is.
+        env:
+          REDIS_IMAGE: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+        run: |
+          for attempt in 1 2 3; do
+            docker pull "$REDIS_IMAGE" && break
+            test "$attempt" = 3 && exit 1
+            sleep 5
+          done
+          docker run --detach --name healthcheck-redis --publish 127.0.0.1:6379:6379 "$REDIS_IMAGE" \
+            redis-server --requirepass "$REDIS_TEST_PASSWORD" --save "" --appendonly no
+          for _ in $(seq 1 30); do
+            test "$(docker inspect --format '{{.State.Running}}' healthcheck-redis)" = true || break
+            if docker exec healthcheck-redis redis-cli --no-auth-warning -a "$REDIS_TEST_PASSWORD" ping | grep -q PONG; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs healthcheck-redis
+          exit 1
       - name: Run tests
         run: bundle exec rspec --format documentation --format RspecJunitFormatter --out coverage/junit.xml
       # Keep the primary suite's coverage and JUnit reports as the artifact for the baseline upload.

@@ -4,11 +4,8 @@ require "spec_helper"
 require "rack/healthcheck/type"
 require "redis"
 require "socket"
-require_relative "../../../support/fake_redis_server"
 
 describe Rack::Healthcheck::Checks::Redis do
-  include FakeRedisServer
-
   let(:config) { {} }
   let(:redis_check) { described_class.new("name", config) }
   let(:connection) { double(info: true, close: nil) }
@@ -138,27 +135,9 @@ describe Rack::Healthcheck::Checks::Redis do
         end
       end
 
-      it "reports a rejected password with no code, although redis-rb wraps it in a connection error" do
-        with_redis_server_replying("-WRONGPASS invalid username-password pair") do |port|
-          expect(code_for(host: "127.0.0.1", port: port, password: "wrong", timeout: 1)).to eq([false, {}])
-        end
-      end
-
       ["redis://:@:abc", "http://example.test"].each do |url|
         it "reports the unusable url #{url.inspect} as misconfigured" do
           expect(code_for(url: url)).to eq([false, { error_code: :misconfigured }])
-        end
-      end
-    end
-
-    context "with a server that rejects the login" do
-      before { allow(Redis).to receive(:new).and_call_original }
-
-      ["-NOAUTH Authentication required.", "-ERR invalid password"].each do |reply|
-        it "reports the server reply #{reply.inspect} with no code" do
-          with_redis_server_replying(reply) do |port|
-            expect(code_for(host: "127.0.0.1", port: port, timeout: 1, reconnect_attempts: 0)).to eq([false, {}])
-          end
         end
       end
     end
