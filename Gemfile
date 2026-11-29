@@ -20,6 +20,7 @@ group :test do
   gem "pry", "~> 0.16.1"
   gem "redis", "~> 6.1"
   gem "rspec", "~> 3.13"
+  gem "rspec_junit_formatter", "~> 0.8"
   gem "sequel", "~> 5.110"
   gem "simplecov", "~> 1.3"
   gem "timecop", "~> 0.9.11"
