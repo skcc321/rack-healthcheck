@@ -14,6 +14,12 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
   end
   let(:http_request_check) { described_class.new("name", config) }
 
+  it_behaves_like "an error code hook",
+                  -> { described_class.new("name", config) },
+                  { Net::ReadTimeout.new => :timeout, OpenSSL::SSL::SSLError.new => :connection_error,
+                    Errno::EMFILE.new => :connection_error, SocketError.new => :connection_error,
+                    LoadError.new => :misconfigured, Net::HTTPBadResponse.new => nil }
+
   describe ".new" do
     [nil, "localhost.com", "ftp://localhost.com", "x\nhttp://localhost.com"].each do |invalid_url|
       it "raises InvalidURL for #{invalid_url.inspect}" do
@@ -97,6 +103,34 @@ describe Rack::Healthcheck::Checks::HTTPRequest do
     describe "upstream diagnostics" do
       def diagnostics
         http_request_check.public_diagnostics
+      end
+
+      {
+        OpenSSL::SSL::SSLError => :connection_error, Errno::EMFILE => :connection_error, Errno::EHOSTUNREACH => :connection_error,
+        Net::HTTPBadResponse => nil
+      }.each do |error, code|
+        it "reports #{error} as #{code.inspect} for an HTTP check" do
+          allow(Net::HTTP).to receive(:start).and_raise(error, "private context")
+          run_it
+
+          expect(http_request_check.public_diagnostics).to eq(code ? { error_code: code } : {})
+        end
+      end
+
+      it "keeps the status when a later failure is also recorded" do
+        allow(response).to receive(:body).and_raise(IOError, "closed")
+        run_it
+
+        expect(http_request_check.public_diagnostics).to eq({ http_status: 200 })
+      end
+
+      it "classifies a refused loopback connection through the real socket" do
+        allow(Net::HTTP).to receive(:start).and_call_original
+        port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
+        check = described_class.new("name", config.merge(url: "http://127.0.0.1:#{port}/"))
+        check.run
+
+        expect([check.status, check.public_diagnostics]).to eq([false, { error_code: :connection_error }])
       end
 
       it "offers nothing before the first run" do

@@ -33,17 +33,13 @@ module Rack
 
         # The final upstream status, or why the request failed without a response.
         def public_diagnostics
-          return { http_status: @http_status } if @http_status
-          return { error_code: @error_code } if @error_code
-
-          {}
+          @http_status ? { http_status: @http_status } : super
         end
 
         private
 
         def check
           @http_status = nil
-          @error_code = nil
           super do
             response = fetch_body
             if config[:expected_result].is_a?(Regexp)
@@ -56,12 +52,12 @@ module Rack
 
         def fetch_body
           http_get(url) { |upstream| @http_status = upstream.code.to_i }
-        rescue Timeout::Error, IO::TimeoutError, Errno::ETIMEDOUT
-          @error_code = :timeout
-          raise
-        rescue SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError
-          @error_code = :connection_error
-          raise
+        end
+
+        # Any transport failure is a connection error here, including TLS and DNS, which are deliberately not reported
+        # separately. A malformed redirect target comes from the upstream, so it is not our misconfiguration.
+        def error_code_for(error)
+          classify_error(error, connection_error: [SystemCallError, OpenSSL::SSL::SSLError])
         end
       end
     end

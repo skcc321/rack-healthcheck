@@ -36,7 +36,9 @@ The `400`, `401`, and `404` responses do not run any checks. Detailed responses 
 
 Authenticated detailed checks now emit sanitized warnings to the host's Rack logger or error stream. The warnings use stable categories and one-based check positions when applicable, with no exception details. Logging failures do not replace the HTTP response.
 
-`Checks::HTTPRequest` adds optional, sanitized fields to the authenticated report: integer `http_status` for the final upstream response, or `error_code` (`"timeout"` or `"connection_error"`) for a transport failure without a final response. No configuration change is needed. Body matching, redirects, and required/optional health decisions are unchanged.
+`Checks::HTTPRequest` adds optional, sanitized fields to the authenticated report: integer `http_status` for the final upstream response, or `error_code` for a failure without a final response. Every check can now report an `error_code` when its failure is a recognised Ruby network error or a missing library. The codes are a closed set: `"timeout"`, `"connection_error"` (`Checks::HTTPRequest` also reports DNS and TLS failures this way; they are never reported separately) and `"misconfigured"` (a missing library or adapter). Unrecognised failures report no code. No configuration change is needed. Body matching, redirects, and required/optional health decisions are unchanged.
+
+A check whose library or database adapter cannot be loaded (`LoadError`) is now reported as failed instead of raising out of the middleware. If you wrote a custom check that stored its own `@error_code`, note that `Checks::Base#check` now resets and sets that variable; override the private `error_code_for(error)` instead.
 
 ### Compatibility
 

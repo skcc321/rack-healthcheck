@@ -27,9 +27,10 @@ module Rack
         REQUEST_LOCK = Mutex.new
         PUBLIC_FIELDS = %i[name type status optional time].flat_map { |key| [key, key.to_s.freeze] }.freeze
         # The report owns the trust boundary: a check may offer these fields, but only these values are published.
+        # Deliberately independent of Checks::ErrorCode::CODES; a contract spec keeps the two in step.
         DIAGNOSTIC_VALIDATORS = {
           http_status: ->(value) { Integer === value && (100..599).cover?(value) }, # rubocop:disable Style/CaseEquality
-          error_code: ->(value) { %i[timeout connection_error].include?(value) }
+          error_code: ->(value) { %i[timeout connection_error misconfigured].include?(value) }
         }.freeze
         class ProbeTimeout < StandardError; end
 
