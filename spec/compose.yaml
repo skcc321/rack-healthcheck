@@ -4,6 +4,9 @@
 #   bundle exec rspec
 #   docker compose -f spec/compose.yaml down
 # The tag says what the image is; the digest pins it.
+# An explicit project name: the default is the directory name ("spec"), which another repository's compose file
+# could share and then replace or remove containers of.
+name: rack-healthcheck-specs
 services:
   redis:
     image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
