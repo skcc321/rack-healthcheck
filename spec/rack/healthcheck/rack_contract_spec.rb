@@ -89,12 +89,49 @@ describe "Rack response contract" do
 
     it "projects string-keyed custom results without exposing unrecognized output" do
       result = { "name" => "custom", "type" => "CACHE", "status" => true, "optional" => false, "time" => 0.0,
-                 "details" => { "message" => "fake-secret" }, "debug" => "fake-secret" }
+                 "details" => { "message" => "fake-secret" }, "debug" => "fake-secret",
+                 http_status: 200, "http_status" => "fake-secret", error_code: "fake-secret", "error_code" => "fake-secret" }
       configuration.checks = [double(run: nil, keep_in_pool?: true, to_hash: result)]
 
       response = request.get("/healthcheck/complete", auth)
 
       expect(JSON.parse(response.body).fetch("checks")).to eq([result.slice("name", "type", "status", "optional", "time")])
+    end
+
+    { false => 503, true => 200 }.each do |optional, aggregate|
+      it "projects a failed #{optional ? 'optional' : 'required'} HTTP check alongside a legacy check" do
+        probe = Rack::Healthcheck::Checks::HTTP.new("upstream", optional: optional) { [429, "private-body"] }
+        legacy = double(run: nil, keep_in_pool?: true, to_hash: { name: "legacy", status: true, http_status: "private-legacy" })
+        configuration.checks = [legacy, probe]
+
+        response = request.get("/healthcheck/complete", auth)
+        body = JSON.parse(response.body)
+        expect(response.status).to eq(aggregate)
+        expect(body.fetch("status")).to eq(optional)
+        checks = body.fetch("checks").map { |entry| entry.except("time") }
+        upstream = { "name" => "upstream", "type" => "EXTERNAL_SERVICE", "status" => false, "optional" => optional,
+                     "http_status" => 429, "error_code" => "unexpected_status" }
+        expect(checks).to eq([{ "name" => "legacy", "status" => true }, upstream])
+      end
+    end
+
+    it "does not invoke the request callable until authenticated diagnostics run" do
+      calls = Queue.new
+      configuration.checks = [Rack::Healthcheck::Checks::HTTP.new("upstream") do
+        calls << true
+        raise IOError, "private-exception"
+      end]
+
+      expect(request.get("/healthcheck").status).to eq(200)
+      expect(request.get("/healthcheck/complete").status).to eq(401)
+      expect(calls).to be_empty
+
+      response = request.get("/healthcheck/complete", auth)
+      expect(calls.size).to eq(1)
+      expect(response.status).to eq(503)
+      expect(JSON.parse(response.body).fetch("checks").first.except("time")).to eq(
+        "name" => "upstream", "type" => "EXTERNAL_SERVICE", "status" => false, "optional" => false, "error_code" => "transport_error"
+      )
     end
 
     it "returns a generic non-cacheable error if a probe unexpectedly raises" do

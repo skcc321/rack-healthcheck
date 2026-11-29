@@ -39,4 +39,29 @@ RSpec.describe "Middleware over HTTP" do
       end
     end
   end
+
+  describe "with an explicit HTTP upstream check" do
+    reply = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 10\r\nConnection: close\r\n\r\nraw-secret"
+
+    HTTPSmoke::Runner::HOSTS.each do |host|
+      it "reports the upstream status without its URL or body on #{host}" do
+        HTTPSmoke::HTTP.with_upstream(reply) do |upstream|
+          env = { "HEALTHCHECK_UPSTREAM_URL" => upstream }
+          HTTPSmoke::Runner.with_host(host, @workspace, @library, extra_env: env) do |port|
+            HTTPSmoke::HTTP.connect(port) do |http|
+              credentials = ["fixture-monitor:fixture:password"].pack("m0")
+              complete = http.get("/healthcheck/complete", "Authorization" => "Basic #{credentials}")
+
+              expect(complete.code).to eq("200")
+              expect(complete.body).not_to match(/raw-secret|raw-query|private-path|127\.0\.0\.1/)
+              expect(JSON.parse(complete.body).fetch("checks").last.except("time")).to eq(
+                "name" => "upstream", "type" => "EXTERNAL_SERVICE", "status" => false, "optional" => true,
+                "http_status" => 503, "error_code" => "unexpected_status"
+              )
+            end
+          end
+        end
+      end
+    end
+  end
 end

@@ -129,9 +129,34 @@ Common integrations are:
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
+| `HTTP` | Ruby standard library, or your own client | Exactly one of `url:` or a request block; optional `expected_status:` and `body_assertion:` |
 | `S3` | `aws-sdk-s3` | Required `bucket`; the check uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+### HTTP upstream check
+
+`Checks::HTTP` is an additive alternative to `HTTPRequest` (which is unchanged). It is an ordinary entry in `config.checks`, uses the same mount, and honors `optional:` like any other check. Supply the request explicitly in exactly one way:
+
+```ruby
+# 1. A URL: one GET, no redirects, no retries, no credentials or fragment in the URL.
+Rack::Healthcheck::Checks::HTTP.new("Billing API", url: "https://billing.internal/ready")
+
+# 2. Your own client: the block returns [status, body], with body a String or nil.
+Rack::Healthcheck::Checks::HTTP.new("Billing API", optional: true, expected_status: 200..299) do
+  response = BILLING_CLIENT.get("/ready") # an existing, app-owned client
+  [response.status, response.body]
+end
+```
+
+A URL is validated when the check is constructed, but neither mode makes a request at boot or on `GET /healthcheck`; the request runs only for an authenticated `/healthcheck/complete`. The check passes on a 2xx status by default. `expected_status:` accepts one status code or a range (for example `200..204` or `404`). `body_assertion:` is an optional callable that receives the response body (only when the status matched) and returns truthy to pass; an exception in it counts as a failed assertion.
+
+The detailed response adds two fields for this check only:
+
+- `http_status`: the status the upstream actually returned. It is absent when there was no response (connection failure, timeout before headers, or an invalid callable result).
+- `error_code`, present only on failure: `unexpected_status`, `body_assertion_failed`, `timeout`, `transport_error` or `invalid_response`. The upstream URL, body, headers and exception text are never included. Other (including custom) checks cannot add these fields; they still go through the existing allowlist.
+
+**Timeouts.** URL mode sets Ruby's `Net::HTTP` open, read and write timeouts to 5 seconds each. These are per-operation limits, not an overall deadline: a peer that keeps sending data within each read window can run longer than 5 seconds in total. The runner still waits for every check and does not cancel a running probe. In callable mode your client's own timeouts apply; the gem adds none. Configure them, because a callable that never returns blocks the detailed request.
 
 ## Endpoints
 
@@ -172,7 +197,7 @@ Example response:
 }
 ```
 
-This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits `url`, `details`, and nonstandard check result fields. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or `details` must switch to status and use private application diagnostics for troubleshooting.
+This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits `url`, `details`, and nonstandard check result fields; the only additions are the `http_status` and `error_code` fields of `Checks::HTTP` described above. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or `details` must switch to status and use private application diagnostics for troubleshooting.
 
 On authenticated detailed requests, rack-healthcheck sends best-effort warnings to the host's `rack.logger`, or to `rack.errors` if no logger is provided. Keep these logs private. Warnings contain a stable category (`check_failed`, `worker_error`, `worker_timeout`, or `report_error`). For check failures, `check=1` denotes the first entry in `config.checks`, not its display name. Report-generation failures have no check identifier. Warnings do not include exception text, check names, connection strings, or request headers. No diagnostic fields are added to the HTTP response.
 

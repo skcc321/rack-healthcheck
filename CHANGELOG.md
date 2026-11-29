@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added: `Checks::HTTP` upstream check
+
+A new opt-in check, `Rack::Healthcheck::Checks::HTTP`, probes an HTTP upstream from a configured URL or an app-owned request block and reports the observed `http_status` plus a fixed `error_code` on failure in the detailed response. It is added to `config.checks` like any other check. Existing checks, `HTTPRequest`, routes, authentication and the runner are unchanged, and no request is made at boot or by `GET /healthcheck`. See the [README](README.md#http-upstream-check) for options and timeout limits.
+
 ### Security: detailed health checks are now private by default
 
 `GET /healthcheck/complete` (or `/complete` under a custom mount) is disabled unless you configure HTTP Basic Auth. Existing monitors that call it anonymously must migrate. The lightweight `GET /healthcheck` stays unauthenticated and does not run dependency checks. Its behavior and the existing check configuration are unchanged.
