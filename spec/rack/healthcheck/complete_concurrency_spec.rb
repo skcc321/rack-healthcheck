@@ -35,6 +35,7 @@ describe "Concurrent requests to the detailed healthcheck" do
 
   before do
     allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
+    configuration.basic_auth = { username: "monitor", password: "example-password" }
   end
 
   def queue_with(*items)
@@ -46,7 +47,7 @@ describe "Concurrent requests to the detailed healthcheck" do
     app = Rack::Lint.new(Rack::Healthcheck::Middleware.new(fallback))
     Thread.new do
       Thread.current.report_on_exception = false
-      Rack::MockRequest.new(app).get("/healthcheck/complete")
+      Rack::MockRequest.new(app).get("/healthcheck/complete", "HTTP_AUTHORIZATION" => "Basic #{['monitor:example-password'].pack('m0')}")
     end
   end
 
@@ -54,6 +55,14 @@ describe "Concurrent requests to the detailed healthcheck" do
     expect(thread.join(5)).not_to be_nil
     response = thread.value
     [response.status, JSON.parse(response.body)]
+  end
+
+  # Exercise propagation and worker cleanup below the HTTP error boundary.
+  def run_complete_action
+    Thread.new do
+      Thread.current.report_on_exception = false
+      Rack::Healthcheck::Actions::Complete.new("/healthcheck/complete", "GET").get
+    end
   end
 
   def blocking_probe
@@ -67,7 +76,7 @@ describe "Concurrent requests to the detailed healthcheck" do
     })
   end
 
-  it "keeps each request's probe status, details, and duration in its own response" do
+  it "keeps each request's probe status and duration in its own response" do
     results = queue_with(first_result, second_result)
     primary = probe_class.new(-> { results.pop }, primary_finished)
     configuration.checks = [primary, blocking_probe]
@@ -83,9 +92,9 @@ describe "Concurrent requests to the detailed healthcheck" do
     first_status, first_body = response_from(first)
     second_status, second_body = response_from(second)
     expect([first_status, first_body.fetch("status"), first_body.fetch("checks").first])
-      .to eq([503, false, JSON.parse(first_result.to_json)])
+      .to eq([503, false, JSON.parse(first_result.except(:details).to_json)])
     expect([second_status, second_body.fetch("status"), second_body.fetch("checks").first])
-      .to eq([200, true, JSON.parse(second_result.to_json)])
+      .to eq([200, true, JSON.parse(second_result.except(:details).to_json)])
   ensure
     release << true
     [first, second].compact.each { |thread| thread.join(5) || thread.kill.join }
@@ -130,7 +139,7 @@ describe "Concurrent requests to the detailed healthcheck" do
     end
     configuration.checks = [failing, cleanup, blocking_probe]
 
-    request = request_complete
+    request = run_complete_action
     expect(request.join(0.25)).to be_nil
     release_cleanup << true
     expect(request.join(0.25)).to be_nil
@@ -150,7 +159,7 @@ describe "Concurrent requests to the detailed healthcheck" do
     failing = failing_probe(IOError.new("worker failed")) { await_gate(secondary_started) }
     configuration.checks = [failing, blocking_probe]
 
-    request = request_complete
+    request = run_complete_action
     expect(request.join(0.25)).to be_nil
     request.raise(Timeout::Error, "request timed out")
     expect(request.join(0.25)).to be_nil

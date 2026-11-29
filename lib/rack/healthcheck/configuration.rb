@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "rack/healthcheck/basic_auth"
+
 module Rack
   module Healthcheck
     # This class is responsible by keep all services that the healthcheck needs to verify
@@ -16,10 +18,15 @@ module Rack
     # ]
     class Configuration
       attr_accessor :app_name, :app_version
+      attr_reader :basic_auth
       attr_writer :checks
 
       def checks
         @checks || []
+      end
+
+      def basic_auth=(options)
+        @basic_auth = BasicAuth.build(options)
       end
     end
   end

@@ -13,11 +13,11 @@ Rack middleware that exposes lightweight health endpoints and detailed dependenc
 - Ruby 3.4.12 or newer.
 - Add and load the client gems for the checks you configure. They are not runtime dependencies of `rack-healthcheck`.
 
-A built-in check that raises an error reports `status: false` and includes the first line of the error in `details`.
+A built-in check that raises an error reports `status: false`. Its Ruby check object still exposes its local `details`; the HTTP response does not expose the error text.
 
 ## Installation
 
-This README describes `master`, which includes the Rack 3 response fixes. Install from GitHub by adding this to your application's `Gemfile`:
+This README describes `master`, which requires Rack 3.2 or later in the Rack 3 series. Install from GitHub by adding this to your application's `Gemfile`:
 
 ```ruby
 gem "rack-healthcheck", github: "skcc321/rack-healthcheck", branch: "master"
@@ -87,14 +87,37 @@ Rack::Healthcheck.configure do |config|
 end
 ```
 
-`app_name` and `app_version` are included in the detailed response. `checks` should be an array; when omitted, the detailed endpoint returns an empty `checks` array.
+`app_name` and `app_version` are included in authenticated detailed responses. `checks` should be an array; when omitted, the detailed endpoint returns an empty `checks` array after authentication.
+
+### Enable detailed diagnostics
+
+`GET /healthcheck/complete` is disabled by default, including at custom mounts. To enable it, explicitly configure a dedicated HTTP Basic Auth credential pair during application initialization:
+
+```ruby
+Rack::Healthcheck.configure do |config|
+  config.basic_auth = {
+    username: ENV["HEALTHCHECK_USERNAME"],
+    password: ENV["HEALTHCHECK_PASSWORD"]
+  }
+end
+```
+
+**HTTPS required:** Send Basic Auth credentials only over HTTPS. Basic Auth uses Base64, not encryption ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html)). The middleware does not enforce TLS: configure it at ingress, protect the proxy-to-app hop, and keep the `Authorization` header out of logs. Do not send credentials to an HTTP URL and rely on a redirect.
+
+Alternatively, set `config.basic_auth = { credentials: ENV["HEALTHCHECK_CREDENTIALS"] }` inside the configuration block. This value is a raw `username:password` string, not Base64 or an `Authorization` header. Only the first colon is a separator; passwords can contain colons in either form.
+
+The environment variable names above are examples; the gem does not read them automatically. Inject the credentials from your deployment's secret store. Use exactly one form with the shown symbol keys and no extras. Both values must be non-blank printable ASCII strings, and the username must not contain a colon. Missing or invalid configuration returns `404`; with valid configuration, missing or incorrect credentials return `401` with a Basic challenge, while Rack can return `400` for a malformed or unsupported authorization request. None of these responses starts any checks. The credential pair protects only `/complete` and applies to all mounts in the process.
+
+Rack decodes the credentials. The verifier keeps the configured pair in memory and uses Rack’s timing-safe comparison for both values, without skipping the password check when the username differs. The comparison does not hide differences in credential length. Use a dedicated, high-entropy monitoring password and do not log the configuration or request headers.
+
+**Migration:** Keep unauthenticated liveness monitors on `GET /healthcheck`. For dependency monitoring, provision a strong, unique password, forward the `Authorization` header, restrict access to authorized clients, and verify both rejected and authenticated requests through your ingress.
 
 ### Check Options
 
 Every check has a display name. Most checks also accept:
 
 - `optional`: defaults to `false`. An optional check still runs and reports its own result, but its failure does not make `/healthcheck/complete` unhealthy.
-- `url`: connection configuration or display metadata, depending on the check. Embedded `user:password@` credentials are filtered from responses.
+- `url`: connection configuration or local metadata, depending on the check. It is not included in the HTTP response.
 
 Common integrations are:
 
@@ -117,11 +140,11 @@ The default mount path exposes two exact routes:
 | Route | Methods | Response |
 | --- | --- | --- |
 | `/healthcheck` | `GET`, `POST`, `DELETE` | HTTP 200 with plain-text `LIVE` or `DEAD` |
-| `/healthcheck/complete` | `GET` | HTTP 200 when all required checks pass; otherwise HTTP 503 with JSON details |
+| `/healthcheck/complete` | `GET` | HTTP 404 when disabled, 401 with a Basic challenge for missing or incorrect credentials, 400 for an invalid auth request rejected by Rack, or authenticated JSON (200 if all required checks pass, 503 otherwise) |
 
 `GET /healthcheck` returns the current load-balancer state without running dependency checks. `POST` changes the state to `LIVE`, and `DELETE` changes it to `DEAD`. The state is kept in memory per process, so with a multi-process server (Puma cluster, Unicorn) `POST` and `DELETE` only affect the worker that handled the request. These routes are not authenticated; restrict them at the proxy or network level.
 
-`GET /healthcheck/complete` runs configured checks concurrently and returns application metadata and each result. Detailed requests in the same process run one at a time, even across mounts, so one request cannot overwrite another's check results. If a detailed request is interrupted, the next one still waits for its running checks to finish. The lightweight `/healthcheck` route does not wait for detailed requests.
+`GET /healthcheck/complete` does not run probes until authentication succeeds. Authenticated requests run configured checks concurrently and return application metadata and each result. Detailed requests in the same process run one at a time, even across mounts, so one request cannot overwrite another's check results. If a detailed request is interrupted, the next one still waits for its running checks to finish. The lightweight `/healthcheck` route does not wait for detailed requests. Detailed responses include `Cache-Control: no-store`; an unexpected probe or serialization error returns a generic HTTP 500.
 
 Example response:
 
@@ -143,15 +166,13 @@ Example response:
       "type": "INTERNAL_SERVICE",
       "status": false,
       "optional": true,
-      "time": 0.045,
-      "url": "http://localhost:3001/healthcheck",
-      "details": "Connection refused"
+      "time": 0.045
     }
   ]
 }
 ```
 
-This response is HTTP 200: the database is healthy, and the failed API check is optional. Keep the detailed endpoint internal if it exposes service URLs or error details you don't want to publish.
+This response is HTTP 200: the database is healthy, and the failed API check is optional. The HTTP response omits `url`, `details`, and nonstandard check result fields. Treat app metadata and check names/types as display labels; do not put secrets, connection strings, or probe output in them. Consumers that used `url` or `details` must switch to status and use private application diagnostics for troubleshooting.
 
 Unknown routes and unsupported methods are passed to the wrapped Rack application.
 

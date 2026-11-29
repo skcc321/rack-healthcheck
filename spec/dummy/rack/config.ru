@@ -2,6 +2,8 @@
 
 require_relative "../manual_check"
 
+FixtureCheck.configure(username: "fixture-monitor", password: "fixture:password")
+
 use Rack::Healthcheck::Middleware
 run lambda { |env|
   headers = { "content-type" => "text/plain" }

@@ -4,6 +4,8 @@ require "rails"
 require "action_controller/railtie"
 require_relative "../../manual_check"
 
+FixtureCheck.configure(credentials: "fixture-monitor:fixture:password")
+
 class RailsSmoke < Rails::Application
   config.root = File.expand_path("..", __dir__)
   config.eager_load = false
