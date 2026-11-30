@@ -36,15 +36,6 @@ describe Rack::Healthcheck::Checks::Redis, "against a real server" do
       e
     end
 
-    def chain_of(error)
-      chain = []
-      while error
-        chain << error.class
-        error = error.cause
-      end
-      chain
-    end
-
     def result_for(**options)
       probe = described_class.new("name", { url: base_url, timeout: 5, reconnect_attempts: 0 }.merge(options))
       probe.run
