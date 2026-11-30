@@ -207,17 +207,18 @@ bundle exec rubocop -D
 bundle exec rake build
 ```
 
-The Redis and RabbitMQ check specs (`redis_server_spec.rb`, `rabbit_mq_server_spec.rb` in `spec/rack/healthcheck/checks/`) run against real, password-protected servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you do the same:
+The Redis, RabbitMQ and MongoDB check specs (`redis_server_spec.rb`, `rabbit_mq_server_spec.rb`, `mongo_db_server_spec.rb` in `spec/rack/healthcheck/checks/`) run against real, password-protected servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you do the same:
 
 ```bash
-docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq
+docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo
 export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
 export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
+export MONGO_TEST_USER=healthcheck MONGO_TEST_PASSWORD=healthcheck-dev
 bundle exec rspec
 docker compose -f spec/compose.yaml down --volumes
 ```
 
-The examples use `CLIENT PAUSE` and `ACL SETUSER`, so do not point them at a shared Redis. Set `REDIS_TEST_PORT` or `RABBITMQ_TEST_PORT` if a port is taken, and use the same port in `REDIS_TEST_URL` (RabbitMQ reads its port from `RABBITMQ_TEST_PORT`).
+The examples use `CLIENT PAUSE` and `ACL SETUSER`, so do not point them at a shared Redis. Set `REDIS_TEST_PORT`, `RABBITMQ_TEST_PORT` or `MONGO_TEST_PORT` if a port is taken, and use the same port in `REDIS_TEST_URL` (RabbitMQ and MongoDB read their ports from `RABBITMQ_TEST_PORT` and `MONGO_TEST_PORT`).
 
 RSpec generates an HTML coverage report at `coverage/index.html`. GitHub Actions also uploads that directory as the `coverage-report` artifact and sends the machine-readable report to Codecov.
 

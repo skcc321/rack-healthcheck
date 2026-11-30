@@ -1,7 +1,8 @@
 # Services the specs run against. CI uses this file too, so the image is defined in one place.
-#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq
+#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo
 #   export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
 #   export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
+#   export MONGO_TEST_USER=healthcheck MONGO_TEST_PASSWORD=healthcheck-dev
 #   bundle exec rspec
 #   docker compose -f spec/compose.yaml down --volumes
 # The tag says what the image is; the digest pins it.
@@ -40,3 +41,22 @@ services:
       timeout: 10s
       retries: 20
       start_period: 15s
+
+  mongo:
+    image: mongo:8.0@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    # Loopback only. The image creates this root user from these variables when the data directory is empty.
+    ports:
+      - "127.0.0.1:${MONGO_TEST_PORT:-27017}:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_TEST_USER:-healthcheck}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_TEST_PASSWORD:-healthcheck-dev}
+    # While the image creates the user it runs a temporary server that listens on localhost only. Pinging the
+    # container's own address, with the login, succeeds only once the real server is up and the user exists.
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --host \"$$(hostname -i | cut -d' ' -f1)\" -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ ping: 1 }).ok' | grep -qx 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    tmpfs:
+      - /data/db
