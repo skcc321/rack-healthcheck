@@ -56,6 +56,10 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 `Checks::Twilio` now reports `error_code` when it fails: `"timeout"` (the request or connection did not complete in time), `"connection_error"` (refused, reset, unreachable, DNS failure, TLS failure, or a server that does not speak HTTP) and `"misconfigured"` (the `twilio-ruby` gem cannot be loaded, or the account SID cannot be used in the request URL). Any HTTP answer from the API other than success, including a rejected login (401) and a missing permission (403), reports no code; so does a proxy that refuses the connection (407, 403), which twilio-ruby reports as a connection failure. A missing account SID or token is not detected as a misconfiguration: twilio-ruby falls back to its global configuration and the API answers with 401. Tested with twilio-ruby 7.13 and Faraday 2.15, against local sockets and the exception chains the gem raises. The check now requires `twilio-ruby` itself, so an application that did not load it first no longer fails with a `NameError`.
 
+### Removed
+
+**Breaking:** `Rack::Healthcheck::Checks::OhPipe` is removed, so code that references it fails to load (`NameError`, or `LoadError` for `require "rack/healthcheck/checks/oh_pipe"`). It only ran Redis `INFO` through the `redis` gem, like `Checks::Redis`, for an internal client that is not published as a gem. If you used it, switch to `Rack::Healthcheck::Checks::Redis` with the same configuration hash, minus keys that are not Redis options (such as `queue_name`, which redis-rb 5 rejects). `optional` works the same. The check reports the type `CACHE` instead of `MESSAGING`, so update dashboards or alerts that filter by type.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.
