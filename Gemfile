@@ -24,4 +24,5 @@ group :test do
   gem "sequel", "~> 5.110"
   gem "simplecov", "~> 1.3"
   gem "timecop", "~> 0.9.11"
+  gem "twilio-ruby", "~> 7.13"
 end
