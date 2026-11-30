@@ -40,6 +40,8 @@ Authenticated detailed checks now emit sanitized warnings to the host's Rack log
 
 A check whose library or database adapter cannot be loaded (`LoadError`) is now reported as failed instead of raising out of the middleware. If you wrote a custom check that stored its own `@error_code`, note that `Checks::Base#check` now resets and sets that variable; override the private `error_code_for(error)` instead. It can pass `withhold:` classes (for example a client's authentication failure) to `classify_error`: if one appears anywhere in the failure's cause chain, no code is published, even when the client wrapped it in a connection error.
 
+`Checks::Redis` now reports `error_code` when it fails (redis-rb 5 or newer): `"timeout"` (connecting or reading timed out), `"connection_error"` (refused, unreachable, DNS or TLS failure, dropped connection) and `"misconfigured"` (a URL or option rejected when the client is built, or the `redis` gem is not loaded). A rejected password reports no code, although redis-rb itself raises it as a connection error; so do a missing permission and the server's NOAUTH reply. The required/optional decision is unchanged.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.

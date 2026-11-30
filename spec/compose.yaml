@@ -1,0 +1,26 @@
+# Services the specs run against. CI uses this file too, so the image is defined in one place.
+#   docker compose -f spec/compose.yaml up --detach --wait
+#   export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
+#   bundle exec rspec
+#   docker compose -f spec/compose.yaml down
+# The tag says what the image is; the digest pins it.
+# An explicit project name: the default is the directory name ("spec"), which another repository's compose file
+# could share and then replace or remove containers of.
+name: rack-healthcheck-specs
+services:
+  redis:
+    image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+    # Loopback only; the password is a throwaway for tests (set REDIS_TEST_PASSWORD to change it).
+    ports:
+      - "127.0.0.1:${REDIS_TEST_PORT:-6379}:6379"
+    environment:
+      REDIS_TEST_PASSWORD: ${REDIS_TEST_PASSWORD:-healthcheck-dev}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_TEST_PASSWORD\" --save '' --appendonly no"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_TEST_PASSWORD\" ping | grep -q PONG"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    # The specs use CLIENT PAUSE and ACL SETUSER, so give them a server of their own and nothing to persist.
+    tmpfs:
+      - /data

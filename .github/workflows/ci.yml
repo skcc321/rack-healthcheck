@@ -18,6 +18,11 @@ jobs:
     name: Ruby ${{ matrix.ruby }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      # A real Redis with a password for spec/rack/healthcheck/checks/redis_server_spec.rb. Not a secret: the server
+      # only lives for the job and listens on the runner's loopback interface.
+      REDIS_TEST_URL: redis://127.0.0.1:6379
+      REDIS_TEST_PASSWORD: healthcheck-ci-only
     strategy:
       fail-fast: false
       matrix:
@@ -36,8 +41,24 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - name: Start Redis for the Redis check specs
+        # The same file developers use locally: spec/compose.yaml (image tag and digest live there).
+        # Name the services this job needs; more are added to the file as more checks get real servers.
+        timeout-minutes: 5
+        run: |
+          for attempt in 1 2 3; do
+            timeout 60 docker compose -f spec/compose.yaml pull --quiet redis && break
+            test "$attempt" = 3 && exit 1
+            sleep $((attempt * 5))
+          done
+          docker compose -f spec/compose.yaml up --detach --wait --wait-timeout 60 redis
       - name: Run tests
         run: bundle exec rspec --format documentation --format RspecJunitFormatter --out coverage/junit.xml
+      - name: Show the service logs after a failure
+        if: ${{ failure() }}
+        run: |
+          docker compose -f spec/compose.yaml ps --all || true
+          docker compose -f spec/compose.yaml logs --no-color || true
       # Keep the primary suite's coverage and JUnit reports as the artifact for the baseline upload.
       - name: Upload coverage report
         if: ${{ !cancelled() && matrix.primary && (success() || hashFiles('coverage/coverage.json') != '') }}
