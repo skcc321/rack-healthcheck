@@ -54,6 +54,10 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 `Checks::MongoDB` now reports `error_code` when it fails: `"timeout"` (a socket or pool timeout after the connection was made), `"connection_error"` (refused, unreachable, DNS failure including a `mongodb+srv://` name that does not resolve, a server that never answers or does not speak MongoDB; the driver reports all of these as one error without a cause, so none of them is reported as a timeout) and `"misconfigured"` (an invalid connection string or driver option, an unknown authentication mechanism, a missing Mongoid client configuration, or the `mongoid` gem cannot be loaded). A rejected login (unknown user or wrong password) reports no code. Tested with mongo 2.26 and Mongoid 9.1. The check now requires `mongoid` itself, so an application that did not load Mongoid first no longer fails with a `NameError`.
 
+### Removed
+
+**Breaking:** `Rack::Healthcheck::Checks::OhPipe` is removed, so code that references it fails to load (`NameError`, or `LoadError` for `require "rack/healthcheck/checks/oh_pipe"`). It only ran Redis `INFO` through the `redis` gem, like `Checks::Redis`, for an internal client that is not published as a gem. If you used it, switch to `Rack::Healthcheck::Checks::Redis` with the same configuration hash, minus keys that are not Redis options (such as `queue_name`, which redis-rb 5 rejects). `optional` works the same. The check reports the type `CACHE` instead of `MESSAGING`, so update dashboards or alerts that filter by type.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.
