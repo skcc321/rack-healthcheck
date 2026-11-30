@@ -56,6 +56,10 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 `Checks::Pusher` now reports `error_code` when it fails: `"timeout"` (connecting, sending or reading timed out), `"connection_error"` (refused, unreachable, DNS or TLS failure, dropped connection) and `"misconfigured"` (a missing `app_id`, `key` or `secret`, a malformed `cluster`, or the `pusher` gem cannot be loaded). A rejected key or signature (HTTP 401) reports no code, and neither does any other HTTP error from the Pusher API (400, 403, 404, 5xx). Tested with pusher 2.1.1 and httpclient 2.11.0. The check now requires `pusher` itself, so an application that did not load the gem first no longer fails with a `NameError`.
 
+### Removed
+
+**Breaking:** `Rack::Healthcheck::Checks::OhPipe` is removed, so code that references it fails to load (`NameError`, or `LoadError` for `require "rack/healthcheck/checks/oh_pipe"`). It only ran Redis `INFO` through the `redis` gem, like `Checks::Redis`, for an internal client that is not published as a gem. If you used it, switch to `Rack::Healthcheck::Checks::Redis` with the same configuration hash, minus keys that are not Redis options (such as `queue_name`, which redis-rb 5 rejects). `optional` works the same. The check reports the type `CACHE` instead of `MESSAGING`, so update dashboards or alerts that filter by type.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.
