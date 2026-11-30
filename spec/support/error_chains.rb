@@ -47,3 +47,16 @@ module ErrorChains
 end
 
 RSpec.configure { |config| config.include ErrorChains }
+
+# Twilio-specific fixtures (twilio-ruby 7.13). Everything Twilio-related lives in this module so it merges cleanly
+# with the fixtures other checks add to this file.
+module TwilioErrorChains
+  # The error twilio-ruby raises for an HTTP answer that is not a success: one class for every status, with the
+  # status and the API's own error code in the parsed body.
+  def twilio_rest_error(status, code = status, message = "Unable to fetch page")
+    body = { code: code, message: "api answer", status: status }.to_json
+    Twilio::REST::RestError.new(message, Twilio::Response.new(status, body))
+  end
+end
+
+RSpec.configure { |config| config.include TwilioErrorChains }
