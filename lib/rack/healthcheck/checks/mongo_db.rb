@@ -15,6 +15,7 @@ module Rack
         # name = Database
         # config {
         #   optional: false,
+        #   name: :analytics, # Mongoid client name; defaults to :default
         #   url: "mymongodb.com"
         # }
         def initialize(name, config = {})
@@ -28,7 +29,7 @@ module Rack
           super do
             # Loaded here, not at file load: a missing gem is then a LoadError (misconfigured), not a NameError.
             require "mongoid"
-            Mongoid.client(config[:name]).command(dbStats: 1)
+            Mongoid.client(config[:name] || :default).command(dbStats: 1)
           end
         end
 
