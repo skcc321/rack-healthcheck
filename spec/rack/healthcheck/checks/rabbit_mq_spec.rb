@@ -6,7 +6,7 @@ require "bunny"
 
 describe Rack::Healthcheck::Checks::RabbitMQ do
   let(:rabbit_check) { described_class.new("name", {}) }
-  let(:connection) { double(start: true, close: true) }
+  let(:connection) { double(start: true, open?: true, close: true) }
 
   describe ".new" do
     it "sets type as MESSAGING" do
@@ -38,6 +38,52 @@ describe Rack::Healthcheck::Checks::RabbitMQ do
         run_it
 
         expect(rabbit_check.status).to be_falsy
+      end
+    end
+
+    # With automatically_recover: false, Bunny#start does not raise when the broker refuses the virtual host
+    # (missing, or no access for the user): it returns with the connection closed.
+    context "when the broker refuses the virtual host and start returns a closed connection" do
+      let(:connection) { double(start: true, open?: false, close: true) }
+
+      it "sets status to false" do
+        run_it
+
+        expect(rabbit_check.status).to eq(false)
+      end
+
+      it "reports what happened, without the vhost or credentials" do
+        run_it
+
+        expect(rabbit_check.details).to eq("RabbitMQ connection is not open after start " \
+                                           "(for example, the virtual host is missing or access was refused)")
+      end
+
+      it "publishes no error code" do
+        run_it
+
+        expect(rabbit_check.public_diagnostics).to eq({})
+      end
+
+      it "still closes the connection" do
+        run_it
+
+        expect(connection).to have_received(:close)
+      end
+
+      it "fails a required check out of the pool" do
+        run_it
+
+        expect(rabbit_check.keep_in_pool?).to eq(false)
+      end
+    end
+
+    context "when the broker accepts the connection" do
+      it "checks that the connection is open before closing it" do
+        run_it
+
+        expect(connection).to have_received(:open?).ordered
+        expect(connection).to have_received(:close).ordered
       end
     end
 

@@ -6,6 +6,10 @@
 
 `Checks::MongoDB` without `:name` (as documented) used to call `Mongoid.client(nil)`, which raised and made the check report unhealthy even with a healthy server. It now uses Mongoid's `:default` client. A check that was always red because of this may turn green; one with an explicit `name:` is unchanged.
 
+### Fixed: the RabbitMQ check fails when the broker refuses the virtual host
+
+With `automatically_recover: false`, Bunny does not raise when the broker refuses the virtual host (it does not exist, or the user may not use it): `start` returns with the connection closed, and `Checks::RabbitMQ` reported that as healthy. It now reports it as failed, without an error code. (With Bunny's default `automatically_recover: true` Bunny raises and the check already failed.) A connection lost right after `start` is reported the same way. A required check with such a configuration that was green because of this will turn red.
+
 ### Security: detailed health checks are now private by default
 
 `GET /healthcheck/complete` (or `/complete` under a custom mount) is disabled unless you configure HTTP Basic Auth. Existing monitors that call it anonymously must migrate. The lightweight `GET /healthcheck` stays unauthenticated and does not run dependency checks. Its behavior and the existing check configuration are unchanged.
