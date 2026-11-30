@@ -30,6 +30,31 @@ describe Rack::Healthcheck::Checks::MongoDB do
       end
     end
 
+    context "when the client name is omitted" do
+      let(:connection) { double("mongoid::connection", command: "OK") }
+
+      it "checks the :default client" do
+        expect(Mongoid).to receive(:client).with(:default) { connection }
+
+        mongo_check.run
+
+        expect(mongo_check.status).to be(true)
+      end
+    end
+
+    context "when a client name is given" do
+      let(:mongo_check) { described_class.new("name", name: :analytics) }
+      let(:connection) { double("mongoid::connection", command: "OK") }
+
+      it "checks that client" do
+        expect(Mongoid).to receive(:client).with(:analytics) { connection }
+
+        mongo_check.run
+
+        expect(mongo_check.status).to be(true)
+      end
+    end
+
     context "when database is down" do
       before do
         allow(Mongoid).to receive(:client).and_raise(StandardError)

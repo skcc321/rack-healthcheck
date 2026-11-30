@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed: the MongoDB check works without a client name
+
+`Checks::MongoDB` without `:name` (as documented) used to call `Mongoid.client(nil)`, which raised and made the check report unhealthy even with a healthy server. It now uses Mongoid's `:default` client. A check that was always red because of this may turn green; one with an explicit `name:` is unchanged.
+
 ### Security: detailed health checks are now private by default
 
 `GET /healthcheck/complete` (or `/complete` under a custom mount) is disabled unless you configure HTTP Basic Auth. Existing monitors that call it anonymously must migrate. The lightweight `GET /healthcheck` stays unauthenticated and does not run dependency checks. Its behavior and the existing check configuration are unchanged.
