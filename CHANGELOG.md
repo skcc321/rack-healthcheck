@@ -42,6 +42,8 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 `Checks::Redis` now reports `error_code` when it fails (redis-rb 5 or newer): `"timeout"` (connecting or reading timed out), `"connection_error"` (refused, unreachable, DNS or TLS failure, dropped connection) and `"misconfigured"` (a URL or option rejected when the client is built, or the `redis` gem is not loaded). A rejected password reports no code, although redis-rb itself raises it as a connection error; so do a missing permission and the server's NOAUTH reply. The required/optional decision is unchanged.
 
+`Checks::RabbitMQ` now reports `error_code` when it fails: `"timeout"` (the connection attempt timed out), `"connection_error"` (refused, unreachable, DNS or TLS failure, a server that accepts the connection but never answers, or one that does not speak AMQP; Bunny does not tell a stalled server apart, so it is not reported as a timeout) and `"misconfigured"` (an option rejected by Bunny, a TLS certificate or key that cannot be read, or the `bunny` gem cannot be loaded). A rejected login (unknown user or wrong password) reports no code, including when an earlier host in a multi-host list refused the connection. Tested with Bunny 3.6. The check now requires `bunny` itself, so an application that did not load Bunny first no longer fails with a `NameError`. The required/optional decision is unchanged.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.

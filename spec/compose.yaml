@@ -1,8 +1,9 @@
 # Services the specs run against. CI uses this file too, so the image is defined in one place.
-#   docker compose -f spec/compose.yaml up --detach --wait
+#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq
 #   export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
+#   export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
 #   bundle exec rspec
-#   docker compose -f spec/compose.yaml down
+#   docker compose -f spec/compose.yaml down --volumes
 # The tag says what the image is; the digest pins it.
 # An explicit project name: the default is the directory name ("spec"), which another repository's compose file
 # could share and then replace or remove containers of.
@@ -24,3 +25,18 @@ services:
     # The specs use CLIENT PAUSE and ACL SETUSER, so give them a server of their own and nothing to persist.
     tmpfs:
       - /data
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-alpine@sha256:a6b49ed79df2bc842eb3df93bdf5250d1abed236350b3e4560932e805253946c
+    # Loopback only. The default guest user cannot log in from outside the container, so create a test user.
+    ports:
+      - "127.0.0.1:${RABBITMQ_TEST_PORT:-5672}:5672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_TEST_USER:-healthcheck}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_TEST_PASSWORD:-healthcheck-dev}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "5672"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 15s
