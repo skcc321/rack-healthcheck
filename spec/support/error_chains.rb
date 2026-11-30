@@ -47,3 +47,16 @@ module ErrorChains
 end
 
 RSpec.configure { |config| config.include ErrorChains }
+
+# Pusher (pusher-http-ruby 2.1.x) only. Pusher::Request#send_sync re-raises httpclient and socket errors as
+# Pusher::HTTPError (the original is the cause and error.original_error); everything else reaches the caller as is.
+module PusherErrorChains
+  # What Pusher::Request#send_sync raises for the given original error class, e.g. HTTPClient::ReceiveTimeoutError.
+  def pusher_http_error(original)
+    error = chained(Pusher::HTTPError, original)
+    error.original_error = error.cause
+    error
+  end
+end
+
+RSpec.configure { |config| config.include PusherErrorChains }
