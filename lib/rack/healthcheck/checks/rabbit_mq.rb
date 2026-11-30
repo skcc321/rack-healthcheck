@@ -11,6 +11,16 @@ module Rack
         class ConfigurationError < StandardError; end
         private_constant :ConfigurationError
 
+        # Raised when Bunny#start returns without an open connection. With automatically_recover: false Bunny does
+        # not raise when the broker refuses the virtual host (it does not exist, or the user has no access to it): it
+        # closes the connection. A connection lost between start and the check looks the same, so the cause is not
+        # certain. It is deliberately not classified, so the failure publishes no error code.
+        class ConnectionNotOpen < StandardError; end
+        private_constant :ConnectionNotOpen
+        MESSAGE = "RabbitMQ connection is not open after start " \
+                  "(for example, the virtual host is missing or access was refused)"
+        private_constant :MESSAGE
+
         attr_reader :config
 
         # @param name [String]
@@ -37,7 +47,9 @@ module Rack
             require "bunny"
             connection = build_connection
             connection.start
+            opened = connection.open?
             connection.close
+            raise ConnectionNotOpen, MESSAGE unless opened
           end
         end
 

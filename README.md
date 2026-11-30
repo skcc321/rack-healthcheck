@@ -125,7 +125,7 @@ Common integrations are:
 | --- | --- | --- |
 | `ActiveRecord` | `activerecord` | Optional `connected_to` hash for a role or shard; optional `url` metadata |
 | `Sequel` | `sequel` and a database adapter | Required connection `url` |
-| `MongoDB` | `mongoid` | Optional Mongoid client `name`; optional `url` metadata |
+| `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |

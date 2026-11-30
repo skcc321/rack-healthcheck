@@ -55,6 +55,18 @@ describe Rack::Healthcheck::Checks::RabbitMQ, "against a real server" do
       expect(result_for(pass: "wrong-#{SecureRandom.hex(4)}")).to eq([false, {}])
     end
 
+    it "reports a virtual host that does not exist as unhealthy with no code" do
+      vhost = "missing-#{SecureRandom.hex(4)}"
+
+      expect(result_for(vhost: vhost)).to eq([false, {}])
+    end
+
+    it "reports a virtual host that does not exist as unhealthy with no code when Bunny recovers automatically" do
+      vhost = "missing-#{SecureRandom.hex(4)}"
+
+      expect(result_for(vhost: vhost, automatically_recover: true)).to eq([false, {}])
+    end
+
     it "reports an unknown user with no code" do
       expect(result_for(user: "nobody-#{SecureRandom.hex(4)}")).to eq([false, {}])
     end
