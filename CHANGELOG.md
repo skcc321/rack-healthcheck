@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed: the MongoDB check works without a client name
+
+`Checks::MongoDB` without `:name` (as documented) used to call `Mongoid.client(nil)`, which raised and made the check report unhealthy even with a healthy server. It now uses Mongoid's `:default` client. A check that was always red because of this may turn green; one with an explicit `name:` is unchanged.
+
+### Fixed: the RabbitMQ check fails when the broker refuses the virtual host
+
+With `automatically_recover: false`, Bunny does not raise when the broker refuses the virtual host (it does not exist, or the user may not use it): `start` returns with the connection closed, and `Checks::RabbitMQ` reported that as healthy. It now reports it as failed, without an error code. (With Bunny's default `automatically_recover: true` Bunny raises and the check already failed.) A connection lost right after `start` is reported the same way. A required check with such a configuration that was green because of this will turn red.
+
 ### Security: detailed health checks are now private by default
 
 `GET /healthcheck/complete` (or `/complete` under a custom mount) is disabled unless you configure HTTP Basic Auth. Existing monitors that call it anonymously must migrate. The lightweight `GET /healthcheck` stays unauthenticated and does not run dependency checks. Its behavior and the existing check configuration are unchanged.
@@ -41,6 +49,10 @@ Authenticated detailed checks now emit sanitized warnings to the host's Rack log
 A check whose library or database adapter cannot be loaded (`LoadError`) is now reported as failed instead of raising out of the middleware. If you wrote a custom check that stored its own `@error_code`, note that `Checks::Base#check` now resets and sets that variable; override the private `error_code_for(error)` instead. It can pass `withhold:` classes (for example a client's authentication failure) to `classify_error`: if one appears anywhere in the failure's cause chain, no code is published, even when the client wrapped it in a connection error.
 
 `Checks::Redis` now reports `error_code` when it fails (redis-rb 5 or newer): `"timeout"` (connecting or reading timed out), `"connection_error"` (refused, unreachable, DNS or TLS failure, dropped connection) and `"misconfigured"` (a URL or option rejected when the client is built, or the `redis` gem is not loaded). A rejected password reports no code, although redis-rb itself raises it as a connection error; so do a missing permission and the server's NOAUTH reply. The required/optional decision is unchanged.
+
+`Checks::RabbitMQ` now reports `error_code` when it fails: `"timeout"` (the connection attempt timed out), `"connection_error"` (refused, unreachable, DNS or TLS failure, a server that accepts the connection but never answers, or one that does not speak AMQP; Bunny does not tell a stalled server apart, so it is not reported as a timeout) and `"misconfigured"` (an option rejected by Bunny, a TLS certificate or key that cannot be read, or the `bunny` gem cannot be loaded). A rejected login (unknown user or wrong password) reports no code, including when an earlier host in a multi-host list refused the connection. Tested with Bunny 3.6. The check now requires `bunny` itself, so an application that did not load Bunny first no longer fails with a `NameError`. The required/optional decision is unchanged.
+
+`Checks::MongoDB` now reports `error_code` when it fails: `"timeout"` (a socket or pool timeout after the connection was made), `"connection_error"` (refused, unreachable, DNS failure including a `mongodb+srv://` name that does not resolve, a server that never answers or does not speak MongoDB; the driver reports all of these as one error without a cause, so none of them is reported as a timeout) and `"misconfigured"` (an invalid connection string or driver option, an unknown authentication mechanism, a missing Mongoid client configuration, or the `mongoid` gem cannot be loaded). A rejected login (unknown user or wrong password) reports no code. Tested with mongo 2.26 and Mongoid 9.1. The check now requires `mongoid` itself, so an application that did not load Mongoid first no longer fails with a `NameError`.
 
 ### Compatibility
 

@@ -72,22 +72,7 @@ describe Rack::Healthcheck::Checks::Redis do
   end
 
   describe "failure codes" do
-    # Errors as redis-rb 6 raises them: each wrapper has the lower-level error as its cause.
-    def chained(first, *rest)
-      return first.new("private context") if rest.empty?
-
-      inner = chained(*rest)
-      begin
-        raise inner
-      rescue StandardError
-        begin
-          raise first, "private context"
-        rescue StandardError => e
-          e
-        end
-      end
-    end
-
+    # Errors as redis-rb 6 raises them: see ErrorChains#chained.
     def code_for(config)
       check = described_class.new("name", config)
       check.run
