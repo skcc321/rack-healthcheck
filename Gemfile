@@ -18,6 +18,7 @@ group :test do
   gem "bunny", "~> 3.6"
   gem "mongoid", "~> 9.1"
   gem "pry", "~> 0.16.1"
+  gem "pusher", "~> 2.1"
   gem "redis", "~> 6.1"
   gem "rspec", "~> 3.13"
   gem "rspec_junit_formatter", "~> 0.8"
