@@ -108,28 +108,26 @@ module AdapterErrorChains # rubocop:disable Metrics/ModuleLength -- a table of s
   # A stand-in for the mysql2 gem (it needs the MySQL client library, which the bundle does not install). It
   # reproduces the gem's lib/mysql2/error.rb class tree and constructor, so the chains have the real shape.
   def self.mysql2
-    return ::Mysql2 if defined?(::Mysql2::Error::ConnectionError)
-
-    begin
-      require "mysql2"
-    rescue LoadError
-      mod = Module.new
-      Object.const_set(:Mysql2, mod)
-      error = Class.new(StandardError) do
-        attr_reader :error_number, :sql_state
-
-        def initialize(msg, server_version = nil, error_number = nil, sql_state = nil)
-          @server_version = server_version
-          @error_number = error_number
-          @sql_state = sql_state
-          super(msg)
-        end
-      end
-      mod.const_set(:Error, error)
-      error.const_set(:ConnectionError, Class.new(error))
-      error.const_set(:TimeoutError, Class.new(error))
-    end
     ::Mysql2
+  end
+
+  def stub_mysql2_adapter
+    return if defined?(::Mysql2::Error::ConnectionError)
+
+    error = Class.new(StandardError) do
+      attr_reader :error_number, :sql_state
+
+      def initialize(msg, server_version = nil, error_number = nil, sql_state = nil)
+        @server_version = server_version
+        @error_number = error_number
+        @sql_state = sql_state
+        super(msg)
+      end
+    end
+    stub_const("Mysql2", Module.new) unless defined?(::Mysql2)
+    stub_const("Mysql2::Error", error)
+    stub_const("Mysql2::Error::ConnectionError", Class.new(error))
+    stub_const("Mysql2::Error::TimeoutError", Class.new(error))
   end
 
   def self.pg
@@ -222,6 +220,7 @@ module AdapterErrorChains # rubocop:disable Metrics/ModuleLength -- a table of s
 
   # The chain for a scenario, outermost error first. A message overrides the scenario's own.
   def adapter_chain(adapter, name, message: nil)
+    stub_mysql2_adapter if adapter == :mysql2
     scenario = SCENARIOS.fetch(adapter).fetch(name)
     message ||= scenario.fetch(:message, "private context")
     items = AdapterErrorChains.instance_exec(&scenario[:items]).map do |klass|

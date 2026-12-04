@@ -18,8 +18,8 @@ require "socket"
 #       error = failure_from(postgres_config(host: "nonexistent.invalid"))
 #       ...
 #
-# Every helper builds a config for ActiveRecord's establish_connection on a throwaway abstract class, so nothing
-# touches ActiveRecord::Base and a failing connection cannot leak into other examples.
+# Helpers that provoke driver errors or hold a database lock use their own abstract classes. The pool helper
+# holds a connection on the pool selected by its caller (ActiveRecord::Base by default).
 module PostgresServer
   CONNECT_TIMEOUT = 2
 
