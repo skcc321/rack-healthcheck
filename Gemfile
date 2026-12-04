@@ -16,6 +16,7 @@ end
 group :test do
   gem "activerecord", "~> 8.1"
   gem "bunny", "~> 3.6"
+  gem "geocoder", "~> 1.8"
   gem "mongoid", "~> 9.1"
   gem "pry", "~> 0.16.1"
   gem "pusher", "~> 2.1"
@@ -26,4 +27,5 @@ group :test do
   gem "simplecov", "~> 1.3"
   gem "timecop", "~> 0.9.11"
   gem "twilio-ruby", "~> 7.13"
+  gem "webrick", "~> 1.9"
 end
