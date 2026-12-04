@@ -15,6 +15,7 @@ end
 
 group :test do
   gem "activerecord", "~> 8.1"
+  gem "aws-sdk-s3", "~> 1.246"
   gem "bunny", "~> 3.6"
   gem "elasticsearch", "~> 9.5"
   gem "geocoder", "~> 1.8"
