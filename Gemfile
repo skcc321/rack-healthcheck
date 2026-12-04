@@ -26,6 +26,7 @@ group :test do
   gem "rspec_junit_formatter", "~> 0.8"
   gem "sequel", "~> 5.110"
   gem "simplecov", "~> 1.3"
+  gem "sqlite3", "~> 2.10"
   gem "timecop", "~> 0.9.11"
   gem "twilio-ruby", "~> 7.13"
   gem "webrick", "~> 1.9"
