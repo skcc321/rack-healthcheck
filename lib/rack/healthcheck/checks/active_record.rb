@@ -7,6 +7,35 @@ module Rack
   module Healthcheck
     module Checks
       class ActiveRecord < Base
+        # Classes that must publish no code, even when a connection error wraps them.
+        # ActiveRecord raises DatabaseConnectionError both for rejected credentials (username_error) and for an
+        # unreachable host (hostname_error), and its PostgreSQL adapter chooses between its errors by searching the
+        # driver's message. PG::ConnectionBad is also the only class for a refused connection, a rejected password
+        # and an unknown database. These cannot be told apart without reading messages, so none of them gets a code.
+        # Permission failures get none either: SQLITE_CANTOPEN covers an unreadable file as well as a bad path, and
+        # the SQLite adapter reports EACCES or EPERM on the database directory as NoDatabaseError.
+        WITHHELD = %w[
+          ActiveRecord::DatabaseConnectionError PG::ConnectionBad PG::InvalidPassword PG::InsufficientPrivilege
+          PG::InvalidAuthorizationSpecification SQLite3::PermissionException SQLite3::AuthorizationException
+          SQLite3::CantOpenException Errno::EACCES Errno::EPERM
+        ].freeze
+        # A missing adapter, pool (role or shard) or database is a problem with the setup.
+        MISCONFIGURED = %w[
+          ActiveRecord::AdapterNotSpecified ActiveRecord::AdapterNotFound ActiveRecord::ConnectionNotDefined
+          ActiveRecord::NoDatabaseError
+        ].freeze
+        # Pool check-out, statement and lock timeouts, and the drivers' own timeout errors.
+        TIMEOUTS = %w[
+          ActiveRecord::ConnectionTimeoutError ActiveRecord::StatementTimeout ActiveRecord::QueryCanceled
+          ActiveRecord::AdapterTimeout ActiveRecord::LockWaitTimeout Mysql2::Error::TimeoutError
+          SQLite3::BusyException
+        ].freeze
+        # The network connection failed. A plain ConnectionNotEstablished is not listed: the PostgreSQL adapter
+        # raises it for any connect failure, rejected credentials included. Mysql2::Error::ConnectionError is not
+        # listed either: mysql2 also raises it for access denied (errno 1044, 1045).
+        CONNECTION_FAILURES = %w[ActiveRecord::ConnectionFailed].freeze
+        private_constant :WITHHELD, :MISCONFIGURED, :TIMEOUTS, :CONNECTION_FAILURES
+
         attr_reader :config
 
         # @param name [String]
@@ -27,6 +56,8 @@ module Rack
 
         def check
           super do
+            # Loaded here, not at file load: a missing gem is then a LoadError (misconfigured), not a NameError.
+            require "active_record"
             query = proc do
               ::ActiveRecord::Base.with_connection do |connection|
                 connection.select_value("SELECT 1 + 1")
@@ -39,6 +70,19 @@ module Rack
               query.call
             end
           end
+        end
+
+        # The adapter wraps the driver's error (PG, Mysql2, SQLite3) as the cause of its own, and the cause walk sees
+        # both. The driver gems are optional, so only the classes that are loaded take part. A rejected login or a
+        # permission failure publishes no code; see WITHHELD for the connection errors that cannot be told apart.
+        def error_code_for(error)
+          classify_error(error,
+                         timeout: loaded(TIMEOUTS), connection_error: loaded(CONNECTION_FAILURES),
+                         misconfigured: loaded(MISCONFIGURED), withhold: loaded(WITHHELD))
+        end
+
+        def loaded(names)
+          names.filter_map { |name| Object.const_get(name) if Object.const_defined?(name) }
         end
       end
     end

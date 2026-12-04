@@ -207,7 +207,7 @@ bundle exec rubocop -D
 bundle exec rake build
 ```
 
-The Redis, RabbitMQ, MongoDB and PostgreSQL check specs (`redis_server_spec.rb`, `rabbit_mq_server_spec.rb`, `mongo_db_server_spec.rb`, `sequel_server_spec.rb` in `spec/rack/healthcheck/checks/`) run against real, password-protected servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you do the same:
+The Redis, RabbitMQ, MongoDB and PostgreSQL check specs (`redis_server_spec.rb`, `rabbit_mq_server_spec.rb`, `mongo_db_server_spec.rb`, `sequel_server_spec.rb` and `active_record_server_spec.rb` in `spec/rack/healthcheck/checks/`) run against real, password-protected servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you do the same:
 
 ```bash
 docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres
