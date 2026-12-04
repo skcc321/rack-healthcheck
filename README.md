@@ -207,15 +207,17 @@ bundle exec rubocop -D
 bundle exec rake build
 ```
 
-The Redis, RabbitMQ, MongoDB, PostgreSQL and Elasticsearch check specs run against disposable real servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you configure those fixtures:
+The Redis, RabbitMQ, MongoDB, PostgreSQL, Elasticsearch and S3 check specs run against disposable real servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you configure those fixtures:
 
 ```bash
-docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres elasticsearch
+docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres elasticsearch minio
 export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
 export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
 export MONGO_TEST_USER=healthcheck MONGO_TEST_PASSWORD=healthcheck-dev
 export POSTGRES_TEST_USER=healthcheck POSTGRES_TEST_PASSWORD=healthcheck-dev
 export ELASTICSEARCH_TEST_URL=http://127.0.0.1:9200
+export S3_TEST_ENDPOINT=http://127.0.0.1:9000 S3_TEST_ACCESS_KEY=healthcheck S3_TEST_SECRET_KEY=healthcheck-dev
+export S3_TEST_BUCKET=healthcheck-test
 bundle exec rspec
 docker compose -f spec/compose.yaml down --volumes
 ```
@@ -223,6 +225,8 @@ docker compose -f spec/compose.yaml down --volumes
 Use disposable services: the Redis examples use `CLIENT PAUSE` and `ACL SETUSER`, and the PostgreSQL examples create and drop roles and databases and terminate a test session. Set `REDIS_TEST_PORT`, `RABBITMQ_TEST_PORT`, `MONGO_TEST_PORT` or `POSTGRES_TEST_PORT` if a port is taken, and use the same port in `REDIS_TEST_URL` (the other specs read their port from the corresponding variable).
 
 The Elasticsearch fixture has no authentication and is published on loopback only. If port 9200 is taken, set `ELASTICSEARCH_TEST_PORT` before starting Compose and use the same port in `ELASTICSEARCH_TEST_URL`.
+
+The MinIO fixture uses a disposable root login and bucket. If port 9000 is taken, set `S3_TEST_PORT` before starting Compose and use the same port in `S3_TEST_ENDPOINT`. For custom credentials or a custom bucket, set the same `S3_TEST_*` variables before starting Compose and running the specs.
 
 RSpec generates an HTML coverage report at `coverage/index.html`. GitHub Actions also uploads that directory as the `coverage-report` artifact and sends the machine-readable report to Codecov.
 

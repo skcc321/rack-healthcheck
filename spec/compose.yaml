@@ -1,10 +1,12 @@
 # Services the specs run against. CI uses this file too, so the image is defined in one place.
-#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres elasticsearch
+#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres elasticsearch minio
 #   export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
 #   export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
 #   export MONGO_TEST_USER=healthcheck MONGO_TEST_PASSWORD=healthcheck-dev
 #   export POSTGRES_TEST_USER=healthcheck POSTGRES_TEST_PASSWORD=healthcheck-dev
 #   export ELASTICSEARCH_TEST_URL=http://127.0.0.1:9200
+#   export S3_TEST_ENDPOINT=http://127.0.0.1:9000 S3_TEST_ACCESS_KEY=healthcheck S3_TEST_SECRET_KEY=healthcheck-dev
+#   export S3_TEST_BUCKET=healthcheck-test
 #   bundle exec rspec
 #   docker compose -f spec/compose.yaml down --volumes
 # The tag says what the image is; the digest pins it.
@@ -106,3 +108,23 @@ services:
       start_period: 20s
     tmpfs:
       - /usr/share/elasticsearch/data
+
+  minio:
+    # RELEASE.2026-11-23T00-10-37Z; the image is only published as :latest, so pin the digest.
+    image: cgr.dev/chainguard/minio:latest@sha256:88e2b464ffd72f2a5eec94afcbeae1d55f4c42b806389955dac1dcaca6dafd86
+    # The API is exposed only on loopback. The console is not published; the login is for tests only.
+    ports:
+      - "127.0.0.1:${S3_TEST_PORT:-9000}:9000"
+    environment:
+      MINIO_ROOT_USER: ${S3_TEST_ACCESS_KEY:-healthcheck}
+      MINIO_ROOT_PASSWORD: ${S3_TEST_SECRET_KEY:-healthcheck-dev}
+      S3_TEST_BUCKET: ${S3_TEST_BUCKET:-healthcheck-test}
+    # A top-level directory becomes a bucket without a second container or an admin client.
+    entrypoint: ["sh", "-c"]
+    command: ["mkdir -p \"/tmp/data/$$S3_TEST_BUCKET\" && exec minio server --address :9000 --console-address 127.0.0.1:9001 /tmp/data"]
+    # The image has bash but no curl. The live specs also verify signed access to the bucket.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf \"GET /minio/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && read -r status <&3 && [[ $$status == *\" 200 \"* ]]"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -33,6 +33,11 @@ jobs:
       POSTGRES_TEST_USER: healthcheck
       POSTGRES_TEST_PASSWORD: healthcheck-ci-only
       ELASTICSEARCH_TEST_URL: http://127.0.0.1:9200
+      # Disposable, loopback-only MinIO fixture. These are test values, not secrets.
+      S3_TEST_ENDPOINT: http://127.0.0.1:9000
+      S3_TEST_ACCESS_KEY: healthcheck
+      S3_TEST_SECRET_KEY: healthcheck-ci-only
+      S3_TEST_BUCKET: healthcheck-test
     strategy:
       fail-fast: false
       matrix:
@@ -51,17 +56,17 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - name: Start Redis, RabbitMQ, MongoDB and PostgreSQL for the check specs
+      - name: Start Redis, RabbitMQ, MongoDB, PostgreSQL and MinIO for the check specs
         # The same file developers use locally: spec/compose.yaml (image tag and digest live there).
         # Name the services this job needs; more are added to the file as more checks get real servers.
         timeout-minutes: 10
         run: |
           for attempt in 1 2 3; do
-            timeout 120 docker compose -f spec/compose.yaml pull --quiet redis rabbitmq mongo postgres && break
+            timeout 120 docker compose -f spec/compose.yaml pull --quiet redis rabbitmq mongo postgres minio && break
             test "$attempt" = 3 && exit 1
             sleep $((attempt * 5))
           done
-          docker compose -f spec/compose.yaml up --detach --wait --wait-timeout 120 redis rabbitmq mongo postgres
+          docker compose -f spec/compose.yaml up --detach --wait --wait-timeout 120 redis rabbitmq mongo postgres minio
       - name: Start Elasticsearch for the check specs
         timeout-minutes: 11
         run: |
