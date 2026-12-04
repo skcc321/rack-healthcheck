@@ -1,0 +1,9 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+# Mailgunner 4 depends on json 2.x; do not replace the main suite's json 3.x pin.
+gem "mailgunner", "4.0.0"
+gem "net-http", "0.10.0"
+gem "rack", "3.2.9"
+gem "rspec", "3.13.2"
