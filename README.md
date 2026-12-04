@@ -207,19 +207,22 @@ bundle exec rubocop -D
 bundle exec rake build
 ```
 
-The Redis, RabbitMQ, MongoDB and PostgreSQL check specs (`redis_server_spec.rb`, `rabbit_mq_server_spec.rb`, `mongo_db_server_spec.rb`, `sequel_server_spec.rb` and `active_record_server_spec.rb` in `spec/rack/healthcheck/checks/`) run against real, password-protected servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you do the same:
+The Redis, RabbitMQ, MongoDB, PostgreSQL and Elasticsearch check specs run against disposable real servers. CI starts them from `spec/compose.yaml`; locally they are skipped unless you configure those fixtures:
 
 ```bash
-docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres
+docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres elasticsearch
 export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
 export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
 export MONGO_TEST_USER=healthcheck MONGO_TEST_PASSWORD=healthcheck-dev
 export POSTGRES_TEST_USER=healthcheck POSTGRES_TEST_PASSWORD=healthcheck-dev
+export ELASTICSEARCH_TEST_URL=http://127.0.0.1:9200
 bundle exec rspec
 docker compose -f spec/compose.yaml down --volumes
 ```
 
 Use disposable services: the Redis examples use `CLIENT PAUSE` and `ACL SETUSER`, and the PostgreSQL examples create and drop roles and databases and terminate a test session. Set `REDIS_TEST_PORT`, `RABBITMQ_TEST_PORT`, `MONGO_TEST_PORT` or `POSTGRES_TEST_PORT` if a port is taken, and use the same port in `REDIS_TEST_URL` (the other specs read their port from the corresponding variable).
+
+The Elasticsearch fixture has no authentication and is published on loopback only. If port 9200 is taken, set `ELASTICSEARCH_TEST_PORT` before starting Compose and use the same port in `ELASTICSEARCH_TEST_URL`.
 
 RSpec generates an HTML coverage report at `coverage/index.html`. GitHub Actions also uploads that directory as the `coverage-report` artifact and sends the machine-readable report to Codecov.
 

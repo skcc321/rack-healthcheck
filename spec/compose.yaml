@@ -1,9 +1,10 @@
 # Services the specs run against. CI uses this file too, so the image is defined in one place.
-#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres
+#   docker compose -f spec/compose.yaml up --detach --wait redis rabbitmq mongo postgres elasticsearch
 #   export REDIS_TEST_URL=redis://127.0.0.1:6379 REDIS_TEST_PASSWORD=healthcheck-dev
 #   export RABBITMQ_TEST_USER=healthcheck RABBITMQ_TEST_PASSWORD=healthcheck-dev
 #   export MONGO_TEST_USER=healthcheck MONGO_TEST_PASSWORD=healthcheck-dev
 #   export POSTGRES_TEST_USER=healthcheck POSTGRES_TEST_PASSWORD=healthcheck-dev
+#   export ELASTICSEARCH_TEST_URL=http://127.0.0.1:9200
 #   bundle exec rspec
 #   docker compose -f spec/compose.yaml down --volumes
 # The tag says what the image is; the digest pins it.
@@ -83,3 +84,25 @@ services:
       retries: 30
     tmpfs:
       - /var/lib/postgresql/data
+
+  elasticsearch:
+    # Elasticsearch, not OpenSearch: the elasticsearch gem the check uses refuses a server without the
+    # X-Elastic-Product header (UnsupportedProductError). The major version matches the gem in the Gemfile.
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.0@sha256:8818ab9af72d7482e38a9d6f0454d5ee667564a25bbdc42360c0f9b8f8f72fc5
+    # Loopback only. Single node without security: the specs need a reachable server, not a login.
+    ports:
+      - "127.0.0.1:${ELASTICSEARCH_TEST_PORT:-9200}:9200"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      # This disposable node does not need mmap-backed storage or a host sysctl change.
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health | grep -Eq '\"status\":\"(green|yellow)\"'"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+    tmpfs:
+      - /usr/share/elasticsearch/data
