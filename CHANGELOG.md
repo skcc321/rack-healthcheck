@@ -70,6 +70,8 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 `Checks::Sequel` now reports `error_code` for pool timeouts or cancelled PostgreSQL statements (`"timeout"`), identifiable disconnects (`"connection_error"`), and missing or malformed connection settings or an unavailable gem or adapter (`"misconfigured"`). The check loads Sequel on demand. PostgreSQL login and permission failures have no code. A refused connection, DNS failure, missing database, or even a terminated session may also have no code: the `pg` driver can report all of them as `PG::ConnectionBad` with no structured cause or SQLSTATE to distinguish them from rejected logins. The check does not parse error messages or make a second connection to classify the failure. The required/optional decision is unchanged.
 
+`Checks::Elasticsearch` now reports `error_code` when it fails: `"timeout"` (connecting to the server or waiting for its answer timed out), `"connection_error"` (refused, no route, DNS or TLS failure, or a server that does not speak HTTP) and `"misconfigured"` (a URL or option the client rejects, or the `elasticsearch` gem cannot be loaded). A rejected login or missing permission (401/403) reports no code, and neither do other HTTP errors (e.g. 404 or 5xx), HTTP proxy tunnel rejections, or a server that is not Elasticsearch. Tested with elasticsearch 9.5. The check now requires `elasticsearch` itself, so an application that did not load it first no longer fails with a `NameError`.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.

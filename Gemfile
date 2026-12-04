@@ -16,6 +16,7 @@ end
 group :test do
   gem "activerecord", "~> 8.1"
   gem "bunny", "~> 3.6"
+  gem "elasticsearch", "~> 9.5"
   gem "geocoder", "~> 1.8"
   gem "mongoid", "~> 9.1"
   gem "pg", "~> 1.6"

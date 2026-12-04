@@ -42,6 +42,15 @@ GEM
     csv (3.3.7)
     diff-lcs (1.6.2)
     drb (2.2.3)
+    elastic-transport (8.6.0)
+      faraday (< 3)
+      multi_json
+    elasticsearch (9.5.0)
+      elastic-transport (~> 8.3)
+      elasticsearch-api (= 9.5.0)
+    elasticsearch-api (9.5.0)
+      base64
+      multi_json
     faraday (2.15.1)
       faraday-net_http (>= 2.0, < 3.6)
       json
@@ -221,6 +230,7 @@ DEPENDENCIES
   activerecord (~> 8.1)
   bundler (~> 4.0, >= 4.0.24)
   bunny (~> 3.6)
+  elasticsearch (~> 9.5)
   geocoder (~> 1.8)
   mongoid (~> 9.1)
   pg (~> 1.6)
