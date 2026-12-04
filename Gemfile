@@ -18,6 +18,7 @@ group :test do
   gem "bunny", "~> 3.6"
   gem "geocoder", "~> 1.8"
   gem "mongoid", "~> 9.1"
+  gem "pg", "~> 1.6"
   gem "pry", "~> 0.16.1"
   gem "pusher", "~> 2.1"
   gem "redis", "~> 6.1"

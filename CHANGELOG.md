@@ -66,6 +66,8 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 **Breaking:** `Rack::Healthcheck::Checks::OhPipe` is removed, so code that references it fails to load (`NameError`, or `LoadError` for `require "rack/healthcheck/checks/oh_pipe"`). It only ran Redis `INFO` through the `redis` gem, like `Checks::Redis`, for an internal client that is not published as a gem. If you used it, switch to `Rack::Healthcheck::Checks::Redis` with the same configuration hash, minus keys that are not Redis options (such as `queue_name`, which redis-rb 5 rejects). `optional` works the same. The check reports the type `CACHE` instead of `MESSAGING`, so update dashboards or alerts that filter by type.
 
+`Checks::Sequel` now reports `error_code` for pool timeouts or cancelled PostgreSQL statements (`"timeout"`), identifiable disconnects (`"connection_error"`), and missing or malformed connection settings or an unavailable gem or adapter (`"misconfigured"`). The check loads Sequel on demand. PostgreSQL login and permission failures have no code. A refused connection, DNS failure, missing database, or even a terminated session may also have no code: the `pg` driver can report all of them as `PG::ConnectionBad` with no structured cause or SQLSTATE to distinguish them from rejected logins. The check does not parse error messages or make a second connection to classify the failure. The required/optional decision is unchanged.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.

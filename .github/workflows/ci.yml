@@ -29,6 +29,9 @@ jobs:
       # A real MongoDB for spec/rack/healthcheck/checks/mongo_db_server_spec.rb, with a throwaway root login.
       MONGO_TEST_USER: healthcheck
       MONGO_TEST_PASSWORD: healthcheck-ci-only
+      # A real PostgreSQL for spec/rack/healthcheck/checks/sequel_server_spec.rb, with a throwaway superuser login.
+      POSTGRES_TEST_USER: healthcheck
+      POSTGRES_TEST_PASSWORD: healthcheck-ci-only
     strategy:
       fail-fast: false
       matrix:
@@ -47,17 +50,17 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - name: Start Redis, RabbitMQ and MongoDB for the check specs
+      - name: Start Redis, RabbitMQ, MongoDB and PostgreSQL for the check specs
         # The same file developers use locally: spec/compose.yaml (image tag and digest live there).
         # Name the services this job needs; more are added to the file as more checks get real servers.
         timeout-minutes: 10
         run: |
           for attempt in 1 2 3; do
-            timeout 120 docker compose -f spec/compose.yaml pull --quiet redis rabbitmq mongo && break
+            timeout 120 docker compose -f spec/compose.yaml pull --quiet redis rabbitmq mongo postgres && break
             test "$attempt" = 3 && exit 1
             sleep $((attempt * 5))
           done
-          docker compose -f spec/compose.yaml up --detach --wait --wait-timeout 120 redis rabbitmq mongo
+          docker compose -f spec/compose.yaml up --detach --wait --wait-timeout 120 redis rabbitmq mongo postgres
       - name: Run tests
         run: bundle exec rspec --format documentation --format RspecJunitFormatter --out coverage/junit.xml
       - name: Show the service logs after a failure

@@ -14,6 +14,20 @@ module ErrorChains
     error
   end
 
+  # A Sequel error as Sequel raises it around a driver failure: Sequel::Error#cause answers with the driver's
+  # exception (wrapped_exception) first, whether or not Ruby recorded it as the cause. The result is checked like
+  # #chained is, so the fixture cannot silently be something else.
+  #   sequel_wrapping(Sequel::DatabaseConnectionError, PG::ConnectionBad.new("private context"))
+  def sequel_wrapping(sequel_class, driver_error)
+    error = build_error(sequel_class)
+    error.wrapped_exception = driver_error
+    expected = [sequel_class, *chain_of(driver_error)]
+    actual = chain_of(error)
+    raise ArgumentError, "built #{actual.inspect}, expected #{expected.inspect}" unless actual == expected
+
+    error
+  end
+
   def chain_of(error)
     chain = []
     while error
@@ -28,12 +42,13 @@ module ErrorChains
   def wrap(error, inner)
     return error unless inner
 
+    # ScriptError (LoadError) is not a StandardError, and a missing driver is one of the failures to reproduce.
     begin
       raise inner
-    rescue StandardError
+    rescue StandardError, ScriptError
       begin
         raise error
-      rescue StandardError => e
+      rescue StandardError, ScriptError => e
         e
       end
     end
