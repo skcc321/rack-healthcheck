@@ -162,6 +162,25 @@ This tests **WebSocket connection readiness from the monitoring process**, not *
 readiness**. It does not test channel subscriptions, message delivery, broker availability, or
 cross-process delivery, and does not require Redis. See the [Action Cable guide](https://guides.rubyonrails.org/action_cable_overview.html).
 
+### Karafka broker metadata (opt-in)
+
+In a Rack process where your application already loads and configures Karafka, require the check explicitly and add it to `config.checks`:
+
+```ruby
+require "rack/healthcheck/checks/karafka"
+
+karafka_check = Rack::Healthcheck::Checks::Karafka.new("Kafka broker metadata", optional: true) do
+  ::Karafka::Admin.new
+end
+# Add karafka_check to your existing config.checks array.
+```
+
+The block runs only on authenticated detailed requests. Return a configured `Karafka::Admin` instance; `Admin.new` uses the app's settings for its primary cluster, or you can pass `kafka:` for a different cluster. Rack Healthcheck neither installs nor boots Karafka and does not manage the supplied admin's lifecycle. Omit `optional: true` if the check should affect the aggregate detailed result.
+
+The check calls [`Karafka::Admin#cluster_info`](https://karafka.io/docs/code/karafka/Karafka/Admin.html#cluster_info-instance_method) and requires a nonempty broker list. This is a read-only metadata request: it does not publish messages, subscribe or join a consumer group, or commit offsets. A successful response is **not** proof that every broker, topic or partition works, that producer/consumer permissions are present, or that a Karafka process is running, polling or ready. For process probes, use [Karafka's Kubernetes deployment guidance](https://karafka.io/docs/Infrastructure-Deployment/#kubernetes) for your deployed version and mode.
+
+Cluster-wide metadata requests can be expensive on large clusters. Karafka and its driver control retries and timeouts; Rack Healthcheck adds no separate deadline. Failure reports contain the failed check status, not metadata, driver error text or an `error_code`. Configure the application's driver logs separately; those logs are outside the HTTP report.
+
 ## Endpoints
 
 The default mount path exposes two exact routes:
@@ -256,6 +275,14 @@ Use disposable services: the Redis examples use `CLIENT PAUSE` and `ACL SETUSER`
 The Elasticsearch fixture has no authentication and is published on loopback only. If port 9200 is taken, set `ELASTICSEARCH_TEST_PORT` before starting Compose and use the same port in `ELASTICSEARCH_TEST_URL`.
 
 The MinIO fixture uses a disposable root login and bucket. If port 9000 is taken, set `S3_TEST_PORT` before starting Compose and use the same port in `S3_TEST_ENDPOINT`. For custom credentials or a custom bucket, set the same `S3_TEST_*` variables before starting Compose and running the specs.
+
+The Karafka integration examples are opt-in and use a separate bundle (Karafka 2.6.1 and `karafka-rdkafka` 0.32.3). Start a disposable Kafka broker (tested with Apache Kafka 4.1.2), and point the suite at its bootstrap listener:
+
+```bash
+BUNDLE_GEMFILE=spec/dummy/karafka/Gemfile bundle install
+KARAFKA_TEST_BOOTSTRAP=127.0.0.1:19092 BUNDLE_GEMFILE=spec/dummy/karafka/Gemfile \
+  bundle exec rspec --options /dev/null -I lib spec/integration/karafka_examples.rb
+```
 
 RSpec generates an HTML coverage report at `coverage/index.html`. GitHub Actions also uploads that directory as the `coverage-report` artifact and sends the machine-readable report to Codecov.
 
