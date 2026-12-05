@@ -74,6 +74,8 @@ A check whose library or database adapter cannot be loaded (`LoadError`) is now 
 
 `Checks::S3` now reports `error_code`: `"timeout"` for a socket timeout, `"connection_error"` for a transport failure (including DNS/TLS or a server that does not speak HTTP), and `"misconfigured"` for a missing or blank bucket option, a typed `NoSuchBucket` (404) or `InvalidBucketName` (400) response from S3, SDK-rejected regions, an invalid HTTP(S) endpoint in `Aws.config`, or a missing `aws-sdk-s3` gem. An HTTP status by itself does not produce a code. Missing or rejected credentials, permission failures, throttling, other S3 service responses, HTTP proxy tunnel rejections and truncated responses that the SDK cannot identify publish no code. The check loads `aws-sdk-s3` on demand; the upload/delete probe and required/optional behavior are unchanged.
 
+`Checks::Flightaware` now reports `error_code`: `"timeout"` for a transport timeout, `"connection_error"` for a network, DNS or TLS failure or a dropped connection, and `"misconfigured"` when the application has not loaded the optional FlightXML2 driver. HTTP responses such as a rejected API key, denied permission, quota errors, HTTP 408 or 5xx, proxy CONNECT rejections, and a peer that does not answer with valid HTTP do not publish a code. The check does not auto-load the driver, whose legacy `AirportInfo` request defaults to plain HTTP. FlightAware ended support for FlightXML2; this change is not a migration to AeroAPI v4.
+
 ### Compatibility
 
 The gem now declares Rack `~> 3.2` as a runtime dependency (Rack 3.2 or a later 3.x version). Make sure your application can resolve that version before upgrading. See the [README](README.md#enable-detailed-diagnostics) for more deployment guidance.
