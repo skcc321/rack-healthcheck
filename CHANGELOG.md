@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: opt-in Action Cable WebSocket check
+
+`Checks::ActionCable` requires a valid WebSocket upgrade and an Action Cable `welcome` message
+from an explicitly configured endpoint. It does not check pub/sub readiness or send broadcasts.
+No new mandatory runtime dependencies; the check uses `websocket-driver` when configured.
+
 ### Fixed: the MongoDB check works without a client name
 
 `Checks::MongoDB` without `:name` (as documented) used to call `Mongoid.client(nil)`, which raised and made the check report unhealthy even with a healthy server. It now uses Mongoid's `:default` client. A check that was always red because of this may turn green; one with an explicit `name:` is unchanged.

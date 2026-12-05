@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/http_smoke/run"
+require "rack/healthcheck"
 
 RSpec.describe "Middleware over HTTP" do
   # Build and unpack the gem once for all hosts.
@@ -11,6 +12,31 @@ RSpec.describe "Middleware over HTTP" do
   end
 
   after(:context) { HTTPSmoke::Runner.cleanup_package(@package) }
+
+  describe "Action Cable on Rails with the async adapter" do
+    it "requires an accepted Action Cable connection, not just a successful upgrade" do
+      env = { "HEALTHCHECK_SMOKE_HIJACK_PATH" => "/cable" }
+      Dir.mktmpdir("cable-", @workspace) do |dir|
+        HTTPSmoke::Runner.with_host("rails", dir, @library, extra_env: env) { |port| expect_cable_results(port) }
+      end
+    end
+
+    def expect_cable_results(port)
+      origin = "http://probe.example.test"
+      url = "ws://127.0.0.1:#{port}/cable"
+
+      expect(result_of_cable(url, origin)).to eq([true, {}])
+      expect(result_of_cable("#{url}?deny=1", origin)).to eq([false, {}])
+      expect(result_of_cable(url, "http://wrong.example.test")).to eq([false, {}])
+      expect(result_of_cable("ws://127.0.0.1:#{port}/", origin)).to eq([false, {}])
+    end
+
+    def result_of_cable(url, origin)
+      check = Rack::Healthcheck::Checks::ActionCable.new("Cable", { url: url, origin: origin })
+      check.run
+      [check.status, check.public_diagnostics]
+    end
+  end
 
   HTTPSmoke::Runner::HOSTS.each do |host|
     it "serves application traffic and explicit health checks on #{host}" do

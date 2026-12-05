@@ -128,10 +128,39 @@ Common integrations are:
 | `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts |
+| `ActionCable` | `websocket-driver` | Required WebSocket `url`; optional `origin`, `timeout`, and `optional` |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
 | `S3` | `aws-sdk-s3` | Required `bucket`; the check uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+#### Action Cable WebSocket check
+
+Opt in by making `websocket-driver` available in the monitoring process (tested with `0.9.2`;
+Rails Action Cable already depends on it) and adding this check to `config.checks`:
+
+```ruby
+Rack::Healthcheck::Checks::ActionCable.new("Action Cable", {
+  url: "wss://cable.example.com/cable",
+  origin: "https://app.example.com",
+  timeout: 2
+})
+```
+
+The check opens a direct WebSocket connection and requires both negotiation of `actioncable-v1-json`
+and the Action Cable `welcome` message. A plain HTTP 200 or an upgrade followed by a rejected
+connection is not healthy. Supply an origin the server already allows; do not disable origin checks.
+The probe sends no cookies, credentials, subscription commands or broadcasts. If your connection
+requires authentication, use this check only against an endpoint that intentionally accepts this
+probe; do not weaken authentication on your existing endpoint. Use a trusted, deployment-configured
+URL with no secrets. Redirects and HTTP proxies are not followed; `wss` verifies the peer with the
+process's OpenSSL trust settings. The timeout is in seconds (default: 5) for the probe's connection
+and WebSocket exchange, not for the whole healthcheck request. If you monitor a Cable endpoint
+served by the same process, leave a server thread available to handle the probe connection.
+
+This tests **WebSocket connection readiness from the monitoring process**, not **pub/sub adapter
+readiness**. It does not test channel subscriptions, message delivery, broker availability, or
+cross-process delivery, and does not require Redis. See the [Action Cable guide](https://guides.rubyonrails.org/action_cable_overview.html).
 
 ## Endpoints
 
