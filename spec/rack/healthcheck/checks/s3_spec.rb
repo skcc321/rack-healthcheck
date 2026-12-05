@@ -37,9 +37,28 @@ describe Rack::Healthcheck::Checks::S3 do
     end
 
     it "uses a different key on every run so concurrent probes do not collide" do
-      2.times { s3_check.run }
+      uploads = Queue.new
+      release = Queue.new
+      allow(bucket).to receive(:object) do |key|
+        double(delete: true).tap do |object|
+          allow(object).to receive(:upload_file) do
+            uploads << key
+            release.pop
+          end
+        end
+      end
+      checks = [s3_check, described_class.new("other", bucket: "bucket")]
+      workers = checks.map { |check| Thread.new { check.run } }
 
-      expect(objects.map(&:first).uniq.size).to eq(2)
+      keys = Timeout.timeout(5) { Array.new(2) { uploads.pop } }
+      expect(keys.uniq.size).to eq(2)
+      expect(keys).to all(start_with("rack-healthcheck/"))
+
+      workers.size.times { release << true }
+      Timeout.timeout(5) { workers.each(&:value) }
+      expect(checks.map(&:status)).to eq([true, true])
+    ensure
+      workers&.each { |worker| worker.kill.join }
     end
 
     it "does not leave temporary files open" do
@@ -68,6 +87,7 @@ describe Rack::Healthcheck::Checks::S3 do
 
       expect(s3_check.status).to be(false)
       expect(s3_check.details).to eq("denied")
+      expect(object).not_to have_received(:delete)
       expect(temporary_files.size).to eq(1)
       expect(temporary_files.first).to be_closed
       expect(File.exist?(temporary_files.first.path)).to be(false)
