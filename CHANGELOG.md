@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added: opt-in Karafka broker metadata check
+
+`Checks::Karafka` uses an explicitly supplied Karafka admin resolver to read broker metadata without publishing, joining consumer groups, or committing offsets. It checks metadata reachability, not Karafka process liveness or consumer readiness. Failures publish no `error_code`, and there is no new runtime dependency.
+
 ### Fixed: the MongoDB check works without a client name
 
 `Checks::MongoDB` without `:name` (as documented) used to call `Mongoid.client(nil)`, which raised and made the check report unhealthy even with a healthy server. It now uses Mongoid's `:default` client. A check that was always red because of this may turn green; one with an explicit `name:` is unchanged.

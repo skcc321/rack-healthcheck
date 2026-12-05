@@ -1,0 +1,74 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    diff-lcs (1.6.2)
+    ffi (1.17.4-aarch64-linux-gnu)
+    ffi (1.17.4-aarch64-linux-musl)
+    ffi (1.17.4-arm64-darwin)
+    ffi (1.17.4-x86_64-linux-gnu)
+    ffi (1.17.4-x86_64-linux-musl)
+    json (3.2.0)
+    karafka (2.6.1)
+      karafka-core (>= 2.6.2, < 2.7.0)
+      karafka-rdkafka (>= 0.28.0)
+      waterdrop (>= 2.10.2, < 3.0.0)
+      zeitwerk (~> 2.3)
+    karafka-core (2.6.9)
+      karafka-rdkafka (>= 0.20.0)
+      logger (>= 1.6.0)
+    karafka-rdkafka (0.32.3-aarch64-linux-gnu)
+      ffi (~> 1.17.1)
+      json (> 2.0)
+      logger
+    karafka-rdkafka (0.32.3-aarch64-linux-musl)
+      ffi (~> 1.17.1)
+      json (> 2.0)
+      logger
+    karafka-rdkafka (0.32.3-arm64-darwin)
+      ffi (~> 1.17.1)
+      json (> 2.0)
+      logger
+    karafka-rdkafka (0.32.3-x86_64-linux-gnu)
+      ffi (~> 1.17.1)
+      json (> 2.0)
+      logger
+    karafka-rdkafka (0.32.3-x86_64-linux-musl)
+      ffi (~> 1.17.1)
+      json (> 2.0)
+      logger
+    logger (1.7.0)
+    rack (3.2.9)
+    rspec (3.13.2)
+      rspec-core (~> 3.13.0)
+      rspec-expectations (~> 3.13.0)
+      rspec-mocks (~> 3.13.0)
+    rspec-core (3.13.7)
+      rspec-support (~> 3.13.0)
+    rspec-expectations (3.13.6)
+      diff-lcs (>= 1.2.0, < 2.0)
+      rspec-support (~> 3.13.0)
+    rspec-mocks (3.13.9)
+      diff-lcs (>= 1.2.0, < 2.0)
+      rspec-support (~> 3.13.0)
+    rspec-support (3.13.8)
+    waterdrop (2.10.12)
+      karafka-core (>= 2.6.8, < 3.0.0)
+      karafka-rdkafka (>= 0.32.0)
+      zeitwerk (~> 2.3)
+    zeitwerk (2.8.3)
+
+PLATFORMS
+  aarch64-linux-gnu
+  aarch64-linux-musl
+  arm64-darwin
+  x86_64-linux-gnu
+  x86_64-linux-musl
+
+DEPENDENCIES
+  karafka (= 2.6.1)
+  karafka-rdkafka (= 0.32.3)
+  rack (~> 3.2)
+  rspec (~> 3.13)
+
+BUNDLED WITH
+   2.6.9
