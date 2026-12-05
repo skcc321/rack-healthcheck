@@ -27,12 +27,25 @@ module Rack
 
         def check
           super do
-            client ||= FlightXML2REST.new(
+            # Keep explicit loading: auto-loading this retired SDK would start sending credentials to its HTTP URL
+            # for configurations that previously made no request.
+            raise LoadError, "FlightXML2RESTDriver is not loaded" unless defined?(::FlightXML2REST)
+
+            client = FlightXML2REST.new(
               config[:user],
               config[:api_key]
             )
             client.AirportInfo(AirportInfoRequest.new("PRG"))
           end
+        end
+
+        def error_code_for(error)
+          # HTTP 408 is not a transport timeout, even though rest-client derives its timeout classes from it.
+          # Net::HTTP can raise its own status errors when an HTTPS proxy rejects CONNECT.
+          classify_error(error,
+                         timeout: [::RestClient::Exceptions::Timeout],
+                         connection_error: [::OpenSSL::SSL::SSLError, ::RestClient::ServerBrokeConnection],
+                         withhold: [::RestClient::Unauthorized, ::RestClient::Forbidden, ::Net::HTTPExceptions])
         end
       end
     end
