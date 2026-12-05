@@ -113,7 +113,7 @@ services:
 
   minio:
     # RELEASE.2026-11-23T00-10-37Z; the image is only published as :latest, so pin the digest.
-    image: cgr.dev/chainguard/minio:latest@sha256:88e2b464ffd72f2a5eec94afcbeae1d55f4c42b806389955dac1dcaca6dafd86
+    image: cgr.dev/chainguard/minio:latest@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589
     # The API is exposed only on loopback. The console is not published; the login is for tests only.
     ports:
       - "127.0.0.1:${S3_TEST_PORT:-9000}:9000"
