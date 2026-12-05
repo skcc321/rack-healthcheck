@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed: S3 checks report as storage and use independent probes
+
+`Checks::S3` reports type `"STORAGE"` instead of `"DATABASE"`; update any monitors that filter the S3 result by type. Each run uploads and deletes its own object under `rack-healthcheck/` instead of sharing `rack-healthcheck/test.txt`, so bucket policies must allow writes and deletes under that prefix. The local temporary file is removed even if the upload fails. Required/optional behavior and the safe `error_code` mapping are unchanged.
+
 ### Fixed: the MongoDB check works without a client name
 
 `Checks::MongoDB` without `:name` (as documented) used to call `Mongoid.client(nil)`, which raised and made the check report unhealthy even with a healthy server. It now uses Mongoid's `:default` client. A check that was always red because of this may turn green; one with an explicit `name:` is unchanged.

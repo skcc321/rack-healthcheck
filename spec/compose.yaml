@@ -39,6 +39,8 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_TEST_USER:-healthcheck}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_TEST_PASSWORD:-healthcheck-dev}
+    volumes:
+      - ./support/rabbitmq.conf:/etc/rabbitmq/conf.d/90-specs.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "5672"]
       interval: 5s

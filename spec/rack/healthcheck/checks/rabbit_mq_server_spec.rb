@@ -155,12 +155,18 @@ describe Rack::Healthcheck::Checks::RabbitMQ, "against a real server" do
     end
 
     it "reports a rejected password with no code even when an earlier host refused the connection" do
-      hosts = { hosts: %w[127.0.0.2 127.0.0.1], hosts_shuffle_strategy: ->(list) { list } }
-      error = failure(pass: "wrong-#{SecureRandom.hex(4)}", **hosts)
+      # Reserve a port without listening so this does not depend on which loopback addresses the broker binds.
+      Socket.open(:INET, :STREAM) do |socket|
+        socket.bind(Socket.sockaddr_in(0, "127.0.0.1"))
+        hosts = { hosts: ["127.0.0.1:#{socket.local_address.ip_port}", "127.0.0.1:#{port}"],
+                  hosts_shuffle_strategy: ->(list) { list } }
+        error = failure(pass: "wrong-#{SecureRandom.hex(4)}", **hosts)
 
-      expect(chain_of(error)).to eq([Bunny::AuthenticationFailureError, Bunny::TCPConnectionFailed, Errno::ECONNREFUSED])
-      expect(check.send(:error_code_for, error)).to be_nil
-      expect(result_for(pass: "wrong-#{SecureRandom.hex(4)}", **hosts)).to eq([false, {}])
+        expect(chain_of(error)).to eq([Bunny::AuthenticationFailureError, Bunny::TCPConnectionFailed,
+                                       Errno::ECONNREFUSED])
+        expect(check.send(:error_code_for, error)).to be_nil
+        expect(result_for(pass: "wrong-#{SecureRandom.hex(4)}", **hosts)).to eq([false, {}])
+      end
     end
   end
 end
