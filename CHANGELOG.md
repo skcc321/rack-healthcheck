@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: opt-in Action Cable WebSocket check
+
+`Checks::ActionCable` requires a valid WebSocket upgrade and an Action Cable `welcome` message
+from an explicitly configured endpoint. It does not check pub/sub readiness or send broadcasts.
+No new mandatory runtime dependencies; the check uses `websocket-driver` when configured.
+
 ### Added: opt-in Karafka broker metadata check
 
 `Checks::Karafka` uses an explicitly supplied Karafka admin resolver to read broker metadata without publishing, joining consumer groups, or committing offsets. It checks metadata reachability, not Karafka process liveness or consumer readiness. Failures publish no `error_code`, and there is no new runtime dependency.

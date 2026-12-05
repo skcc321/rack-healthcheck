@@ -35,4 +35,5 @@ group :test do
   gem "timecop", "~> 0.9.11"
   gem "twilio-ruby", "~> 7.13"
   gem "webrick", "~> 1.9"
+  gem "websocket-driver", "0.9.2", require: false
 end
