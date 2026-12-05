@@ -76,33 +76,13 @@ jobs:
           fi
           docker compose -f spec/compose.yaml up --detach --pull never --wait --wait-timeout 120 elasticsearch
       - name: Run tests
+        id: root_tests
         run: bundle exec rspec --format documentation --format RspecJunitFormatter --out coverage/junit.xml
       - name: Show the service logs after a failure
         if: ${{ failure() }}
         run: |
           docker compose -f spec/compose.yaml ps --all || true
           docker compose -f spec/compose.yaml logs --no-color || true
-      # Keep the primary suite's coverage and JUnit reports as the artifact for the baseline upload.
-      - name: Upload coverage report
-        if: ${{ !cancelled() && matrix.primary && (success() || hashFiles('coverage/coverage.json') != '') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-report
-          path: coverage/
-          if-no-files-found: error
-      # Use Codecov's documented unprotected PR namespace, including same-repo PRs.
-      - name: Upload PR coverage to Codecov without credentials
-        if: matrix.primary && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: coverage/coverage.json
-          disable_search: true
-          # Leave the override empty for external forks so the action uses owner:branch.
-          override_branch: ${{ github.event.pull_request.head.repo.full_name == github.repository && format('pr{0}:{1}', github.event.pull_request.number, github.head_ref) || '' }}
-          override_pr: ${{ github.event.pull_request.number }}
-          version: v11.3.2
-          fail_ci_if_error: true
       - name: Upload PR test results to Codecov without credentials
         if: ${{ !cancelled() && matrix.primary && github.event_name == 'pull_request' && hashFiles('coverage/junit.xml') != '' }}
         continue-on-error: true
@@ -116,13 +96,37 @@ jobs:
           version: v11.3.2
       # mailgunner 4 needs json 2.x, so its specs run in their own frozen bundle and leave the root bundle alone.
       - name: Run Mailgunner client specs
+        id: mailgunner_tests
         timeout-minutes: 5
         env:
           BUNDLE_GEMFILE: spec/dummy/mailgunner/Gemfile
           BUNDLE_FROZEN: 'true'
         run: |
           bundle install
-          bundle exec rspec -I lib spec/integration/mailgunner_examples.rb
+          bundle exec rspec -I lib --require ./spec/dummy/mailgunner/coverage spec/integration/mailgunner_examples.rb
+          test -s coverage/mailgunner/coverage.json
+      # Capture both coverage reports and the root JUnit report before the HTTP smoke suite.
+      - name: Upload coverage report
+        if: ${{ !cancelled() && matrix.primary && (success() || hashFiles('coverage/coverage.json') != '') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: coverage/
+          if-no-files-found: error
+      # Use Codecov's documented unprotected PR namespace, including same-repo PRs.
+      - name: Upload PR coverage to Codecov without credentials
+        if: ${{ !cancelled() && matrix.primary && github.event_name == 'pull_request' && steps.root_tests.outcome == 'success' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          # A Mailgunner failure must not discard successful root coverage.
+          files: ${{ steps.mailgunner_tests.outcome == 'success' && 'coverage/coverage.json,coverage/mailgunner/coverage.json' || 'coverage/coverage.json' }}
+          disable_search: true
+          # Leave the override empty for external forks so the action uses owner:branch.
+          override_branch: ${{ github.event.pull_request.head.repo.full_name == github.repository && format('pr{0}:{1}', github.event.pull_request.number, github.head_ref) || '' }}
+          override_pr: ${{ github.event.pull_request.number }}
+          version: v11.3.2
+          fail_ci_if_error: true
       - name: Run Rack, Rails, and Hanami HTTP smoke tests
         if: matrix.primary
         timeout-minutes: 10
@@ -187,7 +191,7 @@ jobs:
       - name: Upload coverage to Codecov from a trusted push
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: coverage/coverage.json
+          files: coverage/coverage.json,coverage/mailgunner/coverage.json
           disable_search: true
           version: v11.3.2
           token: ${{ secrets.CODECOV_UPLOAD_TOKEN }}
