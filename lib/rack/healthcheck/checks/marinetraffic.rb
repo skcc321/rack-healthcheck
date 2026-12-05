@@ -2,6 +2,9 @@
 
 require "rack/healthcheck/checks/base"
 require "rack/healthcheck/type"
+require "net/http"
+require "openssl"
+require "uri"
 
 module Rack
   module Healthcheck
@@ -29,6 +32,11 @@ module Rack
             url = "https://services.marinetraffic.com/api/#{config[:api_name]}/#{config[:api_key]}/protocol:jsono"
             http_get(url)
           end
+        end
+
+        def error_code_for(error)
+          classify_error(error, connection_error: [OpenSSL::SSL::SSLError],
+                                withhold: [Net::HTTPExceptions, Net::HTTPBadResponse, Errno::EACCES, Errno::EPERM])
         end
       end
     end
