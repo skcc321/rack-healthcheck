@@ -124,7 +124,7 @@ Common integrations are:
 | Check | Client | Configuration |
 | --- | --- | --- |
 | `ActiveRecord` | `activerecord` | Optional `connected_to` hash for a role or shard; optional `url` metadata |
-| `Sequel` | `sequel` and a database adapter | Required connection `url` |
+| `Sequel` | `sequel` and a database adapter | Connection `url` or an existing `Sequel::Database` as `client:` |
 | `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts |
@@ -133,6 +133,27 @@ Common integrations are:
 | `S3` | `aws-sdk-s3` | Required `bucket`; the check uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+#### Reuse an application-owned Sequel database
+
+Add this to `config.checks` if the application already holds a `Sequel::Database`:
+
+```ruby
+Rack::Healthcheck::Checks::Sequel.new("Database", { client: app_db })
+```
+
+Set either `client:` or `url:`; a `nil` value counts as unset. The check runs the same lightweight query
+through the application's pool. It follows Sequel's normal routing for reads, including the `:read_only`
+server if configured; it does not check every shard.
+It does not disconnect or reconfigure the database, and a warm connection does not verify a fresh login.
+Use a database and adapter safe to call from another thread with a built-in concurrent Sequel pool
+(`threaded`, `sharded_threaded`, `timed_queue`, or `sharded_timed_queue`). Sequel still manages the pool,
+including discarding broken connections.
+Pool exhaustion reports `timeout` after the application's `pool_timeout`. A required check makes the detailed
+endpoint unhealthy in that case; use `optional: true` to report pool saturation without failing the endpoint.
+Configure connection and query timeouts on the application's database or adapter (for PostgreSQL, for example,
+`connect_timeout` and server-side `statement_timeout`). The check does not impose its own deadline.
+Keep using `url:` to probe through an independent connection without using an application pool slot.
 
 #### Action Cable WebSocket check
 
