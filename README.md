@@ -127,12 +127,40 @@ Common integrations are:
 | `Sequel` | `sequel` and a database adapter | Required connection `url` |
 | `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
-| `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts |
+| `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts; or an app-owned `client:` or `pool:` |
 | `ActionCable` | `websocket-driver` | Required WebSocket `url`; optional `origin`, `timeout`, and `optional` |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
 | `S3` | `aws-sdk-s3` | Required `bucket`; the check uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+#### Reuse an application-owned Redis client (opt-in)
+
+Add one of these checks to `config.checks` using the object your application already uses:
+
+```ruby
+Rack::Healthcheck::Checks::Redis.new("Cache", { client: app_redis })
+# Or, if the application uses the connection_pool gem:
+Rack::Healthcheck::Checks::Redis.new("Cache", { pool: app_redis_pool })
+```
+
+`client:` takes a redis-rb `Redis` instance. `pool:` takes a `ConnectionPool` from the
+`connection_pool` gem whose entries are redis-rb `Redis` instances. Raw `RedisClient` objects
+and pool wrappers are not supported. Either form accepts `optional:`, but cannot be combined
+with the other form or with `url:`, `password:`, or other connection options. Without either
+option, the check still opens and closes its own client for each run.
+An invalid combination is reported as `misconfigured` when the check runs.
+
+All forms run `INFO`, so the Redis user needs permission for that command. Reuse checks an
+existing client path, not whether a separate new connection can authenticate. redis-rb handles
+lazy connections and reconnects as usual, and the first checkout can invoke the application's
+pool factory. The check never closes or reconfigures app-owned clients, and returns a pool lease
+even if `INFO` fails.
+
+The check adds no deadline of its own. Use bounded Redis I/O and pool checkout timeouts, and
+don't share a client used for blocking commands. `INFO` waits behind other commands on that
+client, and a stuck probe can hold up later detailed healthcheck requests. A pool checkout
+competes with application work: a full pool can report `timeout` even when Redis itself is healthy.
 
 #### Action Cable WebSocket check
 
