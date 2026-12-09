@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Added: opt-in ActiveRecord pool selection
+
+`Checks::ActiveRecord` accepts `connection_class:` for an application's abstract model class with an existing
+pool. `connected_to:` scopes to that class when supplied. The default `ActiveRecord::Base` probe, SQL, and
+public diagnostic format are unchanged; no additional URL or runtime dependency is required.
+
+### Added: opt-in Redis client reuse
+
+`Checks::Redis` can run `INFO` through an application-owned redis-rb client (`client:`) or a
+`ConnectionPool` of redis-rb clients (`pool:`). The existing connection options remain supported;
+the check closes only clients it creates.
+
+### Added: reuse an application-owned Sequel database
+
+`Checks::Sequel` accepts `client:` instead of `url:` to run its existing query through the application's
+Sequel pool. A pool checkout timeout is reported as `timeout`. The check does not disconnect the database,
+and the existing `url:` path is unchanged.
+
 ### Added: opt-in Action Cable WebSocket check
 
 `Checks::ActionCable` requires a valid WebSocket upgrade and an Action Cable `welcome` message
@@ -12,9 +30,17 @@ No new mandatory runtime dependencies; the check uses `websocket-driver` when co
 
 `Checks::Karafka` uses an explicitly supplied Karafka admin resolver to read broker metadata without publishing, joining consumer groups, or committing offsets. It checks metadata reachability, not Karafka process liveness or consumer readiness. Failures publish no `error_code`, and there is no new runtime dependency.
 
+### Added: opt-in Elasticsearch client reuse
+
+`Checks::Elasticsearch` accepts `client:` for an application-owned `Elasticsearch::Client`. The probe still calls `cluster.health`, using the supplied client's transport settings without taking ownership. Use `client:` instead of `url:` or `options:`; existing URL checks and safe diagnostics are unchanged. No new runtime dependency.
+
 ### Fixed: S3 checks report as storage and use independent probes
 
 `Checks::S3` reports type `"STORAGE"` instead of `"DATABASE"`; update any monitors that filter the S3 result by type. Each run uploads and deletes its own object under `rack-healthcheck/` instead of sharing `rack-healthcheck/test.txt`, so bucket policies must allow writes and deletes under that prefix. The local temporary file is removed even if the upload fails. Required/optional behavior and the safe `error_code` mapping are unchanged.
+
+### Added: opt-in reuse of an S3 client
+
+`Checks::S3` accepts an application-owned `Aws::S3::Client` via `client:`. The bucket is still required and the upload/delete probe is unchanged. If `client:` is omitted or `nil`, the check uses the SDK's default configuration as before. Any other non-client value is reported as `misconfigured`.
 
 ### Fixed: the MongoDB check works without a client name
 

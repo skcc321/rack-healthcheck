@@ -7,15 +7,14 @@ module Rack
   module Healthcheck
     module Checks
       class Redis < Base
-        # Raised for a URL or option that Redis.new rejects, so that only those failures count as misconfiguration.
+        # Distinguish invalid configuration from errors raised while running INFO.
         class ConfigurationError < StandardError; end
         private_constant :ConfigurationError
 
         attr_reader :config
 
         # @param name [String]
-        # @param config [Hash<Symbol,String>] Hash with configs
-        # @param optional [Boolean] Flag used to inform if this service is optional
+        # @param config [Hash] Redis connection options, or one app-owned :client or :pool, plus :optional
         # @example
         # name = Redis
         # config = {
@@ -34,12 +33,47 @@ module Rack
           super do
             # Loaded here, not at file load: a missing gem is then a LoadError (misconfigured), not a NameError.
             require "redis"
-            redis = build_client
-            begin
-              redis.info
-            ensure
-              redis.close
+            if config.key?(:client)
+              validate_borrowed_options(:client)
+              probe_client(config[:client])
+            elsif config.key?(:pool)
+              validate_borrowed_options(:pool)
+              probe_pool
+            else
+              probe_new_client
             end
+          end
+        end
+
+        def validate_borrowed_options(source)
+          return if (config.keys - [source, :optional]).empty?
+
+          raise ConfigurationError, "Use either client or pool without Redis connection options"
+        end
+
+        def probe_client(client)
+          # Check the actual type: a ConnectionPool::Wrapper forwards is_a? to a leased client.
+          case client
+          when ::Redis then client.info
+          else raise ConfigurationError, "Expected a redis-rb Redis client"
+          end
+        end
+
+        def probe_pool
+          require "connection_pool"
+          pool = config[:pool]
+          case pool
+          when ::ConnectionPool then pool.with { |client| probe_client(client) }
+          else raise ConfigurationError, "Expected a ConnectionPool of redis-rb clients"
+          end
+        end
+
+        def probe_new_client
+          redis = build_client
+          begin
+            redis.info
+          ensure
+            redis.close
           end
         end
 

@@ -9,8 +9,7 @@ module Rack
   module Healthcheck
     module Checks
       class S3 < Base
-        # Raised for a bucket option, region or endpoint that is rejected before any request, so that only those
-        # failures count as misconfiguration.
+        # Invalid bucket, client, region or endpoint detected before a request is sent.
         class ConfigurationError < StandardError; end
         private_constant :ConfigurationError
 
@@ -41,20 +40,29 @@ module Rack
           end
         end
 
-        # A blank bucket option, an Aws.config endpoint that is not an http(s) URL and a region the SDK cannot use are
-        # rejected here, before any request. Do not treat generic SDK ArgumentError/URI::InvalidURIError as
-        # misconfiguration: they can come from a credentials provider or an environment-sourced endpoint.
         def build_object
-          validate_options!
+          raise ConfigurationError, "bucket is not configured" if config[:bucket].to_s.strip.empty?
 
-          ::Aws::S3::Resource.new.bucket(config[:bucket]).object("rack-healthcheck/#{SecureRandom.uuid}.txt")
+          resource.bucket(config[:bucket]).object("rack-healthcheck/#{SecureRandom.uuid}.txt")
+        end
+
+        def resource
+          case client = config[:client]
+          when nil then default_resource
+          when ::Aws::S3::Client then ::Aws::S3::Resource.new(client: client)
+          else raise ConfigurationError, "client must be an Aws::S3::Client"
+          end
+        end
+
+        def default_resource
+          validate_endpoint!
+          ::Aws::S3::Resource.new
         rescue ::Aws::Errors::MissingRegionError, ::Aws::Errors::InvalidRegionError => e
           raise ConfigurationError, e.message
         end
 
-        def validate_options!
-          raise ConfigurationError, "bucket is not configured" if config[:bucket].to_s.strip.empty?
-
+        # Do not classify generic SDK argument/URI errors: they can come from credentials or the environment.
+        def validate_endpoint!
           endpoint = configured_endpoint
           return if endpoint.nil? || http_url?(endpoint)
 

@@ -248,6 +248,23 @@ describe Rack::Healthcheck::Checks::Elasticsearch do
       expect([check.status, check.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
     end
 
+    it "rejects a duck-typed client without calling it" do
+      impostor = Object.new
+      allow(impostor).to receive(:cluster).and_return(cluster)
+
+      expect(result_for(client: impostor)).to eq([false, { error_code: :misconfigured }])
+      expect(impostor).not_to have_received(:cluster)
+    end
+
+    [401, 403].each do |status|
+      it "withholds the code for a borrowed client receiving HTTP #{status}" do
+        answering(status) do |url|
+          client = Elasticsearch::Client.new(url: url, request_timeout: 1)
+          expect(result_for(client: client)).to eq([false, {}])
+        end
+      end
+    end
+
     it "reports a failure it does not recognise without a code" do
       allow(cluster).to receive(:health).and_raise("boom")
       allow(Elasticsearch::Client).to receive(:new).and_return(client)

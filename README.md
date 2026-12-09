@@ -123,16 +123,131 @@ Common integrations are:
 
 | Check | Client | Configuration |
 | --- | --- | --- |
-| `ActiveRecord` | `activerecord` | Optional `connected_to` hash for a role or shard; optional `url` metadata |
-| `Sequel` | `sequel` and a database adapter | Required connection `url` |
+| `ActiveRecord` | `activerecord` | Optional `connection_class` for an existing app pool and `connected_to` hash for a role or shard; optional `url` metadata |
+| `Sequel` | `sequel` and a database adapter | Connection `url` or an existing `Sequel::Database` as `client:` |
 | `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
-| `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts |
+| `Elasticsearch` | `elasticsearch` | Connection `url` or an existing `Elasticsearch::Client` via `client:` |
+| `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts; or an app-owned `client:` or `pool:` |
 | `ActionCable` | `websocket-driver` | Required WebSocket `url`; optional `origin`, `timeout`, and `optional` |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
-| `S3` | `aws-sdk-s3` | Required `bucket`; the check uploads and deletes a probe object |
+| `S3` | `aws-sdk-s3` | Required `bucket`; optional `client` (`Aws::S3::Client`); uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+#### Reuse an application-owned ActiveRecord pool
+
+The check runs `SELECT 1 + 1` through `ActiveRecord::Base` by default. To monitor another database, pass
+the abstract model class that owns its pool. For example, in a Rails app that already declares a `reporting`
+database in `config/database.yml`:
+
+```ruby
+# app/models/reporting_record.rb
+class ReportingRecord < ApplicationRecord
+  self.abstract_class = true
+  connects_to database: { writing: :reporting }
+end
+
+# Add to config.checks after the model is available:
+Rack::Healthcheck::Checks::ActiveRecord.new("Reporting database", {
+  connection_class: ReportingRecord,
+  connected_to: { role: :writing }
+})
+```
+
+No URL or raw connection is needed. ActiveRecord resolves the pool for the selected class using its normal
+inheritance rules. Omit `connected_to` to use the class's current role and shard on the probe worker; pass
+`{ role: :reading, shard: :europe }`, for example, only if the class is configured for that role and shard.
+For a class configured with just `establish_connection`, omit `connected_to` unless ActiveRecord supports
+role switching on that class. The check borrows a connection with `with_connection`; it does not establish,
+disconnect, or reconfigure the application pool. Set finite checkout, connection, and query timeouts in the
+application: a busy pool can report `timeout` even when the database is reachable. Omit `connection_class`
+for the default; explicitly passing `nil` reports `misconfigured`.
+
+For a reloadable Rails model, build the check in `Rails.application.config.to_prepare` and replace its
+entry in `config.checks` rather than appending another one on every reload.
+
+#### Reuse an application-owned Redis client (opt-in)
+
+Add one of these checks to `config.checks` using the object your application already uses:
+
+```ruby
+Rack::Healthcheck::Checks::Redis.new("Cache", { client: app_redis })
+# Or, if the application uses the connection_pool gem:
+Rack::Healthcheck::Checks::Redis.new("Cache", { pool: app_redis_pool })
+```
+
+`client:` takes a redis-rb `Redis` instance. `pool:` takes a `ConnectionPool` from the
+`connection_pool` gem whose entries are redis-rb `Redis` instances. Raw `RedisClient` objects
+and pool wrappers are not supported. Either form accepts `optional:`, but cannot be combined
+with the other form or with `url:`, `password:`, or other connection options. Without either
+option, the check still opens and closes its own client for each run.
+An invalid combination is reported as `misconfigured` when the check runs. Unlike the other
+`client:` checks, any explicitly present key counts: `client: nil` or `pool: nil` is
+`misconfigured`, and so is `url: nil` (or any other connection option) next to `client:`/`pool:`.
+
+All forms run `INFO`, so the Redis user needs permission for that command. Reuse checks an
+existing client path, not whether a separate new connection can authenticate. redis-rb handles
+lazy connections and reconnects as usual, and the first checkout can invoke the application's
+pool factory. The check never closes or reconfigures app-owned clients, and returns a pool lease
+even if `INFO` fails.
+
+The check adds no deadline of its own. Use bounded Redis I/O and pool checkout timeouts, and
+don't share a client used for blocking commands. `INFO` waits behind other commands on that
+client, and a stuck probe can hold up later detailed healthcheck requests. A pool checkout
+competes with application work: a full pool can report `timeout` even when Redis itself is healthy.
+
+#### Reuse an application-owned Sequel database
+
+Add this to `config.checks` if the application already holds a `Sequel::Database`:
+
+```ruby
+Rack::Healthcheck::Checks::Sequel.new("Database", { client: app_db })
+```
+
+Set either `client:` or `url:`; a `nil` value counts as unset. The check runs the same lightweight query
+through the application's pool. It follows Sequel's normal routing for reads, including the `:read_only`
+server if configured; it does not check every shard.
+It does not disconnect or reconfigure the database, and a warm connection does not verify a fresh login.
+Use a database and adapter safe to call from another thread with a built-in concurrent Sequel pool
+(`threaded`, `sharded_threaded`, `timed_queue`, or `sharded_timed_queue`). Sequel still manages the pool,
+including discarding broken connections.
+Pool exhaustion reports `timeout` after the application's `pool_timeout`. A required check makes the detailed
+endpoint unhealthy in that case; use `optional: true` to report pool saturation without failing the endpoint.
+Configure connection and query timeouts on the application's database or adapter (for PostgreSQL, for example,
+`connect_timeout` and server-side `statement_timeout`). The check does not impose its own deadline.
+Keep using `url:` to probe through an independent connection without using an application pool slot.
+
+#### Use an existing S3 client
+
+```ruby
+Rack::Healthcheck::Checks::S3.new("Object storage", bucket: "health-probes", client: app_s3_client)
+```
+
+Supply the bucket explicitly. With `client:` the check uses the application's `Aws::S3::Client` as configured;
+omitting it (or passing `nil`) keeps the SDK default configuration path. The check never closes or reconfigures
+the client. Create it after fork for use from the check's worker threads, with finite I/O and credential refresh
+timeouts and bounded retries. The check adds no separate deadline; a stuck probe delays later detailed requests.
+Do not pass a client built with `stub_responses: true` or `raise_response_errors: false`: such a client can report
+healthy without storing or deleting anything.
+
+In either mode, give the client permission to upload and delete objects under `rack-healthcheck/` in that bucket.
+Use a dedicated unversioned probe bucket if possible: a failed delete can leave an object behind, and normal
+deletes in a versioned bucket can leave versions or delete markers. The probe does not delete versions.
+
+#### Reuse an application-owned Elasticsearch client (opt-in)
+
+To check Elasticsearch using the same client as the application, add this check to `config.checks`:
+
+```ruby
+Rack::Healthcheck::Checks::Elasticsearch.new("Search", client: app_elasticsearch_client)
+```
+
+Pass a configured `Elasticsearch::Client`, without `url:` or `options:`. Without `client:` (or with `client: nil`), the existing URL-based check is unchanged. Both modes call `client.cluster.health`; a successful API response counts as up even if the response reports a red cluster. This is not a check of every node or a fresh connection or login test.
+
+An invalid `client:` or a conflicting setting reports `misconfigured` when the check runs. Recognized transport failures use the existing codes; a custom transport may raise errors the check does not recognize. HTTP rejections, including 401 and 403, do not publish a code.
+
+The application owns the supplied client and its transport. Rack Healthcheck does not close, restart, or reconfigure it. Use a client and transport suitable for the check worker threads, create it in the serving process after any fork, and configure finite connection and I/O timeouts and bounded retries in the application. There is no extra probe deadline for a borrowed client. A stuck call blocks later detailed requests in the same process and can tie up server threads. The detailed report omits the client's settings, response body and raw errors; the client's own logging is controlled by the application.
 
 #### Action Cable WebSocket check
 

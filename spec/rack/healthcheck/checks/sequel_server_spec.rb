@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "logger"
 require "pg"
 require "securerandom"
 require "sequel"
 require "socket"
+require "stringio"
 
 # Runs the Sequel check against a real PostgreSQL. CI starts one from spec/compose.yaml; locally
 #   docker compose -f spec/compose.yaml up --detach --wait postgres
@@ -61,6 +63,46 @@ describe Rack::Healthcheck::Checks::Sequel, "against a real server" do
 
     it "is healthy with the right login and publishes no code" do
       expect(result_for).to eq([true, {}])
+    end
+
+    it "runs the existing query on an application-owned database" do
+      sql = StringIO.new
+      Sequel.connect(url_for, pool_class: :timed_queue, max_connections: 1, pool_timeout: 0.1, loggers: [Logger.new(sql)]) do |db|
+        pid = db.get(Sequel.function(:pg_backend_pid))
+        sql.truncate(0)
+        sql.rewind
+        probe = described_class.new("name", { client: db })
+        probe.run
+
+        expect([probe.status, probe.public_diagnostics]).to eq([true, {}])
+        expect(sql.string).to include(%q(SELECT '1 + 1' AS "v" LIMIT 1))
+        # A different thread cannot take a reentrant lease; the same PID proves the session was not replaced.
+        expect(Thread.new { db.get(Sequel.function(:pg_backend_pid)) }.value).to eq(pid)
+      end
+    end
+
+    it "reports a checkout timeout when the application holds the only pool connection" do
+      Sequel.connect(url_for, pool_class: :timed_queue, max_connections: 1, pool_timeout: 0.1) do |db|
+        probe = described_class.new("name", { client: db })
+        allow(Rack::Healthcheck.configuration).to receive(:checks).and_return([probe])
+        report = Rack::Healthcheck::Actions::Complete.new("/healthcheck/complete", "GET")
+
+        db.synchronize do
+          start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          status, _, body = report.get # The endpoint runs the probe on a different thread.
+          elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+          entry = JSON.parse(body.join).fetch("checks").first
+
+          expect(status).to eq(503)
+          expect(entry.except("time")).to eq(
+            "name" => "name", "type" => "DATABASE", "status" => false, "optional" => false, "error_code" => "timeout"
+          )
+          expect(elapsed).to be_between(0.1, 3)
+        end
+
+        expect(report.get.first).to eq(200)
+        expect(probe.public_diagnostics).to eq({})
+      end
     end
 
     it "reports a rejected password with no code" do

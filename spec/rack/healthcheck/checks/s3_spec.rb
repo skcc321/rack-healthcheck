@@ -101,6 +101,34 @@ describe Rack::Healthcheck::Checks::S3 do
       [check.status, check.public_diagnostics]
     end
 
+    it "rejects an invalid client as misconfigured before building a resource" do
+      expect(run_check(bucket: "bucket", client: false)).to eq([false, { error_code: :misconfigured }])
+      expect(Aws::S3::Resource).not_to have_received(:new)
+    end
+
+    it "requires a bucket even when the client is valid" do
+      client = Aws::S3::Client.new(stub_responses: true)
+
+      expect(run_check(client: client)).to eq([false, { error_code: :misconfigured }])
+      expect(Aws::S3::Resource).not_to have_received(:new)
+    end
+
+    it "builds the resource from the supplied client and ignores an unusable global endpoint" do
+      client = Aws::S3::Client.new(stub_responses: true)
+      allow(Aws).to receive(:config).and_return(s3: { endpoint: "localhost:9000" })
+
+      expect(run_check(bucket: "bucket", client: client)).to eq([true, {}])
+      expect(Aws::S3::Resource).to have_received(:new).with(client: client)
+    end
+
+    it "rejects an object that impersonates an S3 client" do
+      impostor = Object.new
+      allow(impostor).to receive(:is_a?).with(Aws::S3::Client).and_return(true)
+
+      expect(run_check(bucket: "bucket", client: impostor)).to eq([false, { error_code: :misconfigured }])
+      expect(Aws::S3::Resource).not_to have_received(:new)
+    end
+
     def self.bucket_error(klass, status)
       context = Seahorse::Client::RequestContext.new
       context.http_response.signal_headers(status, {})
@@ -335,6 +363,12 @@ describe Rack::Healthcheck::Checks::S3 do
         Aws.config[:s3] = { endpoint: "localhost:9000" }
 
         expect(run_check).to eq([false, { error_code: :misconfigured }])
+      end
+
+      it "uses the default endpoint validation with an explicit nil client" do
+        Aws.config[:s3] = { endpoint: "localhost:9000" }
+
+        expect(run_check(bucket: "bucket", client: nil)).to eq([false, { error_code: :misconfigured }])
       end
 
       it "ignores a bad global endpoint when Aws.config[:s3] has a usable one" do

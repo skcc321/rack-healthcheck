@@ -7,6 +7,8 @@ module Rack
   module Healthcheck
     module Checks
       class ActiveRecord < Base
+        class ConfigurationError < ArgumentError; end
+
         # Classes that must publish no code, even when a connection error wraps them.
         # ActiveRecord raises DatabaseConnectionError both for rejected credentials (username_error) and for an
         # unreachable host (hostname_error), and its PostgreSQL adapter chooses between its errors by searching the
@@ -34,7 +36,7 @@ module Rack
         # raises it for any connect failure, rejected credentials included. Mysql2::Error::ConnectionError is not
         # listed either: mysql2 also raises it for access denied (errno 1044, 1045).
         CONNECTION_FAILURES = %w[ActiveRecord::ConnectionFailed].freeze
-        private_constant :WITHHELD, :MISCONFIGURED, :TIMEOUTS, :CONNECTION_FAILURES
+        private_constant :ConfigurationError, :WITHHELD, :MISCONFIGURED, :TIMEOUTS, :CONNECTION_FAILURES
 
         attr_reader :config
 
@@ -44,8 +46,8 @@ module Rack
         # name = Database
         # config {
         #   optional: false,
-        #   url: "mydatabase.com",
-        #   connected_to: { role: :primary }
+        #   connection_class: ReportingRecord,
+        #   connected_to: { role: :reading }
         # }
         def initialize(name, config = {})
           super(name, Rack::Healthcheck::Type::DATABASE, config[:optional], config[:url])
@@ -58,18 +60,43 @@ module Rack
           super do
             # Loaded here, not at file load: a missing gem is then a LoadError (misconfigured), not a NameError.
             require "active_record"
+            connection_class = configured_connection_class
             query = proc do
-              ::ActiveRecord::Base.with_connection do |connection|
+              connection_class.with_connection do |connection|
                 connection.select_value("SELECT 1 + 1")
               end
             end
 
             if config.key?(:connected_to)
-              ::ActiveRecord::Base.connected_to(**config[:connected_to], &query)
+              in_connection_scope(connection_class, &query)
             else
               query.call
             end
           end
+        end
+
+        def configured_connection_class
+          base = ::ActiveRecord::Base
+          selected = config.fetch(:connection_class, base)
+          case selected
+          when Class
+            return selected if base.equal?(selected) || (selected < base && selected.abstract_class?)
+          end
+
+          raise ConfigurationError, "connection_class must be ActiveRecord::Base or an abstract ActiveRecord model"
+        end
+
+        def in_connection_scope(connection_class)
+          entered = false
+          connection_class.connected_to(**config[:connected_to]) do
+            entered = true
+            yield
+          end
+        rescue NotImplementedError
+          # AR uses this for an abstract class that cannot switch roles, not for missing pools.
+          raise if entered || ::ActiveRecord::Base.equal?(connection_class)
+
+          raise ConfigurationError, "connection_class does not support connected_to"
         end
 
         # The adapter wraps the driver's error (PG, Mysql2, SQLite3) as the cause of its own, and the cause walk sees
@@ -78,7 +105,7 @@ module Rack
         def error_code_for(error)
           classify_error(error,
                          timeout: loaded(TIMEOUTS), connection_error: loaded(CONNECTION_FAILURES),
-                         misconfigured: loaded(MISCONFIGURED), withhold: loaded(WITHHELD))
+                         misconfigured: [ConfigurationError, *loaded(MISCONFIGURED)], withhold: loaded(WITHHELD))
         end
 
         def loaded(names)
