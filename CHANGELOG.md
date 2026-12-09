@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: opt-in ActiveRecord pool selection
+
+`Checks::ActiveRecord` accepts `connection_class:` for an application's abstract model class with an existing
+pool. `connected_to:` scopes to that class when supplied. The default `ActiveRecord::Base` probe, SQL, and
+public diagnostic format are unchanged; no additional URL or runtime dependency is required.
+
 ### Added: opt-in Redis client reuse
 
 `Checks::Redis` can run `INFO` through an application-owned redis-rb client (`client:`) or a

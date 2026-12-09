@@ -222,6 +222,21 @@ describe Rack::Healthcheck::Checks::ActiveRecord do
       expect(code_for(connected_to: { role: :reading, shard: :nope })).to eq([false, { error_code: :misconfigured }])
     end
 
+    [nil, "ActiveRecord::Base", Class.new { def self.with_connection = nil }].each do |invalid|
+      it "reports an invalid connection_class (#{invalid.class}) as misconfigured" do
+        expect(code_for(connection_class: invalid)).to eq([false, { error_code: :misconfigured }])
+      end
+    end
+
+    it "does not classify NotImplementedError from a scoped adapter as misconfigured" do
+      records = Class.new(ActiveRecord::Base) { self.abstract_class = true }
+      allow(records).to receive(:connected_to).with(role: :reading).and_yield
+      allow(records).to receive(:with_connection).and_raise(NotImplementedError, "unimplemented adapter method")
+
+      expect { code_for(connection_class: records, connected_to: { role: :reading }) }
+        .to raise_error(NotImplementedError, "unimplemented adapter method")
+    end
+
     it "keeps required/optional decisions: a failed optional check still reports its code" do
       allow(ActiveRecord::Base).to receive(:with_connection).and_raise(ActiveRecord::ConnectionTimeoutError)
       probe = described_class.new("name", { optional: true })

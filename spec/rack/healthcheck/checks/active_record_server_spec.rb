@@ -2,6 +2,8 @@
 
 require "spec_helper"
 require "active_record"
+require "rack/lint"
+require "rack/mock"
 require "tempfile"
 require "tmpdir"
 
@@ -84,6 +86,108 @@ describe Rack::Healthcheck::Checks::ActiveRecord, "against real databases" do
 
   describe "PostgreSQL" do
     next unless postgres_server_configured?
+
+    it "switches the named connection class's role and shard without switching Base" do
+      records = stub_const("HealthcheckReportingRecord", Class.new(ActiveRecord::Base) { self.abstract_class = true })
+      records.connects_to(shards: { default: { writing: postgres_config }, europe: { reading: postgres_config } })
+      connected = true
+      scopes = []
+      listener = lambda do |*args|
+        scopes << [records.current_role, records.current_shard, ActiveRecord::Base.current_role] if args.last[:sql] == "SELECT 1 + 1"
+      end
+
+      result = ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        outcome(connection_class: records, connected_to: { role: :reading, shard: :europe })
+      end
+
+      expect(result).to eq([true, {}])
+      expect(scopes).to eq([%i[reading europe writing]])
+      expect([records.current_role, records.current_shard]).to eq(%i[writing default])
+    ensure
+      if connected
+        records.connected_to(role: :reading, shard: :europe) { records.remove_connection }
+        records.remove_connection
+      end
+    end
+
+    describe "an application-owned abstract class" do
+      let(:records) do
+        stub_const("HealthcheckReportingRecord", Class.new(ActiveRecord::Base) { self.abstract_class = true })
+      end
+
+      before do
+        records.establish_connection(postgres_config(pool: 1, checkout_timeout: 0.3,
+                                                     variables: { statement_timeout: 1000 }))
+      end
+
+      after { records.remove_connection }
+
+      def backend_pid
+        records.with_connection { |connection| connection.select_value("SELECT pg_backend_pid()") }
+      end
+
+      def detailed_report
+        configuration = Rack::Healthcheck::Configuration.new
+        configuration.basic_auth = { credentials: "monitor:example" }
+        configuration.checks = [described_class.new("Reporting database", connection_class: records)]
+        allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
+        app = ->(_env) { [200, { "content-type" => "text/plain" }, ["host"]] }
+        request = Rack::MockRequest.new(Rack::Lint.new(Rack::Healthcheck::Middleware.new(app)))
+        request.get("/healthcheck/complete", "HTTP_AUTHORIZATION" => "Basic #{['monitor:example'].pack('m0')}")
+      end
+
+      it "rejects a concrete model even when it inherits a healthy pool" do
+        model = stub_const("HealthcheckReport", Class.new(records))
+
+        expect(outcome(connection_class: model)).to eq([false, { error_code: :misconfigured }])
+      end
+
+      it "reports misconfigured when the class was not set up for role switching" do
+        expect(outcome(connection_class: records, connected_to: { role: :reading }))
+          .to eq([false, { error_code: :misconfigured }])
+      end
+
+      it "returns the selected pool's PostgreSQL session to the application after a successful probe" do
+        # The reported check uses a worker. Reacquiring on the application thread cannot reuse a still-held lease.
+        pid = backend_pid
+
+        expect(detailed_report.status).to eq(200)
+        expect(records.connection_pool.stat).to include(idle: 1, busy: 0, dead: 0)
+        expect(backend_pid).to eq(pid)
+      end
+
+      it "returns the same session after PostgreSQL cancels a statement" do
+        pid = backend_pid
+        records.with_connection do |connection|
+          # The production query cannot be made to take a predictable time. Substitute only the SQL; let PostgreSQL
+          # cancel it and let the real adapter raise and the real pool handle check-in.
+          allow(connection).to receive(:select_value).and_call_original
+          allow(connection).to receive(:select_value).with("SELECT 1 + 1").and_wrap_original do |select, _sql|
+            select.call("SELECT pg_sleep(3) /* private test statement */")
+          end
+        end
+
+        response = detailed_report
+        expect(response.status).to eq(503)
+        row = JSON.parse(response.body).fetch("checks").fetch(0)
+        expect(row).to include("status" => false, "error_code" => "timeout")
+        expect(row.keys).to contain_exactly("name", "type", "status", "optional", "time", "error_code")
+        expect(records.connection_pool.stat).to include(idle: 1, busy: 0, dead: 0)
+        expect(backend_pid).to eq(pid)
+      end
+
+      it "reports pool exhaustion while the application holds the only lease and recovers after check-in" do
+        pid = records.with_connection do |connection|
+          response = detailed_report
+          expect(response.status).to eq(503)
+          expect(JSON.parse(response.body).fetch("checks").fetch(0)).to include("error_code" => "timeout")
+          connection.select_value("SELECT pg_backend_pid()")
+        end
+
+        expect(detailed_report.status).to eq(200)
+        expect(backend_pid).to eq(pid)
+      end
+    end
 
     it "is healthy for a working login" do
       connect(postgres_config)

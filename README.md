@@ -123,7 +123,7 @@ Common integrations are:
 
 | Check | Client | Configuration |
 | --- | --- | --- |
-| `ActiveRecord` | `activerecord` | Optional `connected_to` hash for a role or shard; optional `url` metadata |
+| `ActiveRecord` | `activerecord` | Optional `connection_class` for an existing app pool and `connected_to` hash for a role or shard; optional `url` metadata |
 | `Sequel` | `sequel` and a database adapter | Connection `url` or an existing `Sequel::Database` as `client:` |
 | `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
@@ -134,6 +134,38 @@ Common integrations are:
 | `S3` | `aws-sdk-s3` | Required `bucket`; optional `client` (`Aws::S3::Client`); uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+#### Reuse an application-owned ActiveRecord pool
+
+The check runs `SELECT 1 + 1` through `ActiveRecord::Base` by default. To monitor another database, pass
+the abstract model class that owns its pool. For example, in a Rails app that already declares a `reporting`
+database in `config/database.yml`:
+
+```ruby
+# app/models/reporting_record.rb
+class ReportingRecord < ApplicationRecord
+  self.abstract_class = true
+  connects_to database: { writing: :reporting }
+end
+
+# Add to config.checks after the model is available:
+Rack::Healthcheck::Checks::ActiveRecord.new("Reporting database", {
+  connection_class: ReportingRecord,
+  connected_to: { role: :writing }
+})
+```
+
+No URL or raw connection is needed. ActiveRecord resolves the pool for the selected class using its normal
+inheritance rules. Omit `connected_to` to use the class's current role and shard on the probe worker; pass
+`{ role: :reading, shard: :europe }`, for example, only if the class is configured for that role and shard.
+For a class configured with just `establish_connection`, omit `connected_to` unless ActiveRecord supports
+role switching on that class. The check borrows a connection with `with_connection`; it does not establish,
+disconnect, or reconfigure the application pool. Set finite checkout, connection, and query timeouts in the
+application: a busy pool can report `timeout` even when the database is reachable. Omit `connection_class`
+for the default; explicitly passing `nil` reports `misconfigured`.
+
+For a reloadable Rails model, build the check in `Rails.application.config.to_prepare` and replace its
+entry in `config.checks` rather than appending another one on every reload.
 
 #### Reuse an application-owned Redis client (opt-in)
 
