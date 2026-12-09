@@ -7,25 +7,21 @@ module Rack
   module Healthcheck
     module Checks
       class Elasticsearch < Base
-        # Raised for a URL or option that Elasticsearch::Client.new rejects, so that only those failures count as
-        # misconfiguration.
+        # Rejected check configuration, not a failure during cluster.health.
         class ConfigurationError < StandardError; end
         private_constant :ConfigurationError
 
         attr_reader :options
 
         # @param name [String]
-        # @param config [Hash<Symbol,String>] Hash with configs
-        # @param optional [Boolean] Flag used to inform if this service is optional
+        # @param config [Hash<Symbol, Object>] :client is mutually exclusive with :url and :options;
+        #   :optional controls whether failure affects the detailed report's aggregate status.
         # @example
-        # name = Elasticsearch
-        # config = {
-        #   :url,
-        #   :optional
-        # }
+        #   Elasticsearch.new("Search", client: app_client)
         def initialize(name, config = {})
           super(name, Rack::Healthcheck::Type::DATABASE, config[:optional], config[:url])
           @options = config[:options]
+          @client = config.fetch(:client, nil)
         end
 
         private
@@ -34,8 +30,18 @@ module Rack
           super do
             # Loaded here, not at file load: a missing gem is then a LoadError (misconfigured), not a NameError.
             require "elasticsearch"
-            client = build_client
-            client.cluster.health
+            client_for_probe.cluster.health
+          end
+        end
+
+        def client_for_probe
+          return build_client if nil.equal?(@client)
+
+          raise ConfigurationError, "client cannot be combined with url or options" unless nil.equal?(url) && nil.equal?(options)
+
+          case @client
+          when ::Elasticsearch::Client then @client
+          else raise ConfigurationError, "client must be an Elasticsearch::Client"
           end
         end
 
