@@ -11,7 +11,7 @@ require "uri"
 #   ELASTICSEARCH_TEST_URL=http://127.0.0.1:9200 bundle exec rspec spec/rack/healthcheck/checks/elasticsearch_server_spec.rb
 # (set ELASTICSEARCH_TEST_PORT if 9200 is taken). Without ELASTICSEARCH_TEST_URL, or when nothing answers there, the
 # examples skip with a message; in CI they never skip silently. The server runs without security, so a rejected
-# login (401/403) is covered by the chain fixtures in elasticsearch_spec.rb only.
+# login (401/403) is covered by local HTTP and chain fixtures in elasticsearch_spec.rb only.
 describe Rack::Healthcheck::Checks::Elasticsearch, "against a real server" do
   url = ENV["ELASTICSEARCH_TEST_URL"].to_s
 
@@ -75,6 +75,41 @@ describe Rack::Healthcheck::Checks::Elasticsearch, "against a real server" do
       expect(result_for(base_url)).to eq([true, {}])
     end
 
+    it "uses the existing URL path when client is nil" do
+      check = described_class.new("Search", url: base_url, client: nil)
+      check.run
+
+      expect([check.status, check.public_diagnostics]).to eq([true, {}])
+    end
+
+    it "runs cluster health on the application client without building a new client" do
+      client = Class.new(Elasticsearch::Client).new(url: base_url, request_timeout: 2)
+      transport = client.transport
+      allow(transport).to receive(:perform_request).and_call_original
+      allow(Elasticsearch::Client).to receive(:new).and_call_original
+      check = described_class.new("Search", client: client)
+
+      2.times { check.run }
+
+      expect([check.status, check.public_diagnostics]).to eq([true, {}])
+      expect(Elasticsearch::Client).not_to have_received(:new)
+      expect(transport).to have_received(:perform_request).with("GET", "_cluster/health", any_args).twice
+      expect(client.info.status).to eq(200)
+    end
+
+    { url: "http://127.0.0.1:1", options: false }.each do |key, value|
+      it "rejects client combined with #{key}" do
+        client = Elasticsearch::Client.new(url: base_url, request_timeout: 2)
+        allow(client).to receive(:cluster).and_call_original
+        check = described_class.new("Search", client: client, key => value)
+
+        check.run
+
+        expect([check.status, check.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
+        expect(client).not_to have_received(:cluster)
+      end
+    end
+
     it "reports a refused connection as connection_error" do
       expect(result_for("http://127.0.0.1:#{closed_port}")).to eq([false, { error_code: :connection_error }])
     end
@@ -86,6 +121,20 @@ describe Rack::Healthcheck::Checks::Elasticsearch, "against a real server" do
     it "reports a server that is slower than the timeout as timeout" do
       stub_const("Rack::Healthcheck::Checks::Base::TIMEOUT", 0.5)
       slow_proxy(3) { |slow_url| expect(result_for(slow_url)).to eq([false, { error_code: :timeout }]) }
+    end
+
+    it "uses the borrowed client's transport timeout" do
+      slow_proxy(3) do |slow_url|
+        client = Elasticsearch::Client.new(url: slow_url, request_timeout: 0.25)
+        check = described_class.new("Search", client: client)
+
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        check.run
+        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+        expect([check.status, check.public_diagnostics]).to eq([false, { error_code: :timeout }])
+        expect(elapsed).to be < 2
+      end
     end
 
     it "reports the same server, reached in time through the proxy, as up" do

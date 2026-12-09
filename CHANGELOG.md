@@ -18,6 +18,10 @@ No new mandatory runtime dependencies; the check uses `websocket-driver` when co
 
 `Checks::Karafka` uses an explicitly supplied Karafka admin resolver to read broker metadata without publishing, joining consumer groups, or committing offsets. It checks metadata reachability, not Karafka process liveness or consumer readiness. Failures publish no `error_code`, and there is no new runtime dependency.
 
+### Added: opt-in Elasticsearch client reuse
+
+`Checks::Elasticsearch` accepts `client:` for an application-owned `Elasticsearch::Client`. The probe still calls `cluster.health`, using the supplied client's transport settings without taking ownership. Use `client:` instead of `url:` or `options:`; existing URL checks and safe diagnostics are unchanged. No new runtime dependency.
+
 ### Fixed: S3 checks report as storage and use independent probes
 
 `Checks::S3` reports type `"STORAGE"` instead of `"DATABASE"`; update any monitors that filter the S3 result by type. Each run uploads and deletes its own object under `rack-healthcheck/` instead of sharing `rack-healthcheck/test.txt`, so bucket policies must allow writes and deletes under that prefix. The local temporary file is removed even if the upload fails. Required/optional behavior and the safe `error_code` mapping are unchanged.

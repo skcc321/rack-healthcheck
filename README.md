@@ -127,6 +127,7 @@ Common integrations are:
 | `Sequel` | `sequel` and a database adapter | Required connection `url` |
 | `MongoDB` | `mongoid` | Optional Mongoid client `name` (default `:default`); optional `url` metadata |
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
+| `Elasticsearch` | `elasticsearch` | Connection `url` or an existing `Elasticsearch::Client` via `client:` |
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts; or an app-owned `client:` or `pool:` |
 | `ActionCable` | `websocket-driver` | Required WebSocket `url`; optional `origin`, `timeout`, and `optional` |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
@@ -189,6 +190,20 @@ served by the same process, leave a server thread available to handle the probe 
 This tests **WebSocket connection readiness from the monitoring process**, not **pub/sub adapter
 readiness**. It does not test channel subscriptions, message delivery, broker availability, or
 cross-process delivery, and does not require Redis. See the [Action Cable guide](https://guides.rubyonrails.org/action_cable_overview.html).
+
+#### Reusing an Elasticsearch client (opt-in)
+
+To check Elasticsearch using the same client as the application, add this check to `config.checks`:
+
+```ruby
+Rack::Healthcheck::Checks::Elasticsearch.new("Search", client: app_elasticsearch_client)
+```
+
+Pass a configured `Elasticsearch::Client`, without `url:` or `options:`. Without `client:` (or with `client: nil`), the existing URL-based check is unchanged. Both modes call `client.cluster.health`; a successful API response counts as up even if the response reports a red cluster. This is not a check of every node or a fresh connection or login test.
+
+An invalid `client:` or a conflicting setting reports `misconfigured` when the check runs. Recognized transport failures use the existing codes; a custom transport may raise errors the check does not recognize. HTTP rejections, including 401 and 403, do not publish a code.
+
+The application owns the supplied client and its transport. Rack Healthcheck does not close, restart, or reconfigure it. Use a client and transport suitable for the check worker threads, create it in the serving process after any fork, and configure finite connection and I/O timeouts and bounded retries in the application. There is no extra probe deadline for a borrowed client. A stuck call blocks later detailed requests in the same process and can tie up server threads. The detailed report omits the client's settings, response body and raw errors; the client's own logging is controlled by the application.
 
 ### Karafka broker metadata (opt-in)
 
