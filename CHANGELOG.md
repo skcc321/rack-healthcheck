@@ -8,6 +8,13 @@
 `ConnectionPool` of redis-rb clients (`pool:`). The existing connection options remain supported;
 the check closes only clients it creates.
 
+
+### Added: reuse an application-owned Sequel database
+
+`Checks::Sequel` accepts `client:` instead of `url:` to run its existing query through the application's
+Sequel pool. A pool checkout timeout is reported as `timeout`. The check does not disconnect the database,
+and the existing `url:` path is unchanged.
+
 ### Added: opt-in Action Cable WebSocket check
 
 `Checks::ActionCable` requires a valid WebSocket upgrade and an Action Cable `welcome` message

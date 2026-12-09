@@ -8,9 +8,8 @@ module Rack
   module Healthcheck
     module Checks
       class Sequel < Base
-        # Raised for a missing or malformed connection (an empty value, a string without a scheme, a type Sequel cannot
-        # connect with), so that only those failures count as misconfiguration. Sequel itself raises a bare
-        # Sequel::Error or a NoMethodError for them.
+        # Invalid connection options rather than a failure talking to the database. Sequel can raise an
+        # unclassified Sequel::Error or NoMethodError for invalid url input.
         class ConfigurationError < StandardError; end
         # PG::ConnectionBad is the one class the pg driver raises for every connect failure: a refused connection,
         # an unresolvable host, a rejected password, an unknown role or database, a bad sslmode. It has no cause
@@ -26,12 +25,15 @@ module Rack
         MISCONFIGURED = %w[URI::InvalidURIError Sequel::AdapterNotFound].freeze
         # The keys with which an options Hash names its adapter (Sequel reads these three).
         ADAPTER_KEYS = [:adapter, "adapter", :adapter_class].freeze
-        private_constant :ConfigurationError, :WITHHELD, :TIMEOUTS, :CONNECTION_FAILURES, :MISCONFIGURED, :ADAPTER_KEYS
+        # The detailed endpoint runs checks on worker threads; accept only known concurrent pool types.
+        CONCURRENT_POOLS = %i[threaded sharded_threaded timed_queue sharded_timed_queue].freeze
+        private_constant :ConfigurationError, :WITHHELD, :TIMEOUTS, :CONNECTION_FAILURES, :MISCONFIGURED, :ADAPTER_KEYS,
+                         :CONCURRENT_POOLS
 
         attr_reader :config
 
         # @param name [String]
-        # @param config [Hash<Symbol, Object>] Hash with optional configs
+        # @param config [Hash<Symbol, Object>] Connection :url or app-owned :client, plus :optional
         # @example
         # name = Database
         # config {
@@ -49,11 +51,31 @@ module Rack
           super do
             # Loaded here, not at file load: a missing gem is then a LoadError (misconfigured), not a NameError.
             require "sequel"
-            validate_connection!(config[:url])
+            with_database { |db| db.get("1 + 1") }
+          end
+        end
 
-            ::Sequel.connect(config[:url]) do |db|
-              db.get("1 + 1")
-            end
+        def with_database(&)
+          client = config.fetch(:client, nil)
+          url = config[:url]
+          if client.nil?
+            validate_connection!(url)
+            ::Sequel.connect(url, &)
+          else
+            raise ConfigurationError, "client and url are mutually exclusive" unless url.nil?
+
+            yield borrowed_database(client)
+          end
+        end
+
+        def borrowed_database(client)
+          case client
+          when ::Sequel::Database
+            return client if CONCURRENT_POOLS.include?(client.pool.pool_type)
+
+            raise ConfigurationError, "client must use a concurrent Sequel connection pool"
+          else
+            raise ConfigurationError, "client must be a Sequel::Database"
           end
         end
 

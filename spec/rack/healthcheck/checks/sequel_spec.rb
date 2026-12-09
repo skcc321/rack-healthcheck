@@ -49,6 +49,59 @@ describe Rack::Healthcheck::Checks::Sequel do
     end
   end
 
+  describe "application-owned configuration" do
+    def result_for(config)
+      check = described_class.new("name", config)
+      check.run
+      [check.status, check.public_diagnostics]
+    end
+
+    it "rejects a duck-typed client without running its query" do
+      fake = Object.new
+      def fake.get(*) = raise("must not call get")
+
+      expect(result_for(client: fake)).to eq([false, { error_code: :misconfigured }])
+    end
+
+    it "rejects client and url together" do
+      client = Sequel.mock(pool_class: :threaded)
+
+      expect(result_for(client: client, url: "mock://")).to eq([false, { error_code: :misconfigured }])
+      expect(client.sqls).to be_empty
+    end
+
+    it "keeps using the url when client is nil" do
+      expect(result_for(client: nil, url: "mock://")).to eq([true, {}])
+    end
+
+    it "borrows the client when url is nil" do
+      expect(result_for(client: Sequel.mock(pool_class: :threaded), url: nil)).to eq([true, {}])
+    end
+
+    it "keeps Sequel's read routing for a sharded database" do
+      client = Sequel.mock(pool_class: :sharded_timed_queue, servers: { read_only: {} })
+
+      expect(result_for(client: client)).to eq([true, {}])
+      expect(client.sqls).to contain_exactly(a_string_ending_with(" -- read_only"))
+    end
+
+    it "does not disconnect an application database when its query fails" do
+      client = Sequel.mock(pool_class: :threaded, fetch: ->(*) { raise Sequel::DatabaseDisconnectError, "lost connection" })
+      expect(client).not_to receive(:disconnect)
+
+      expect(result_for(client: client)).to eq([false, { error_code: :connection_error }])
+    end
+
+    { single: {}, sharded_single: { servers: { replica: {} } } }.each do |pool_class, options|
+      it "rejects the #{pool_class} pool without using it" do
+        client = Sequel.mock(**options, pool_class: pool_class)
+
+        expect(result_for(client: client)).to eq([false, { error_code: :misconfigured }])
+        expect(client.sqls).to be_empty
+      end
+    end
+  end
+
   describe "failure codes" do
     def result_for(config)
       check = described_class.new("name", config)
