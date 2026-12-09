@@ -245,7 +245,6 @@ This tests **WebSocket connection readiness from the monitoring process**, not *
 readiness**. It does not test channel subscriptions, message delivery, broker availability, or
 cross-process delivery, and does not require Redis. See the [Action Cable guide](https://guides.rubyonrails.org/action_cable_overview.html).
 
-
 ### Karafka broker metadata (opt-in)
 
 In a Rack process where your application already loads and configures Karafka, require the check explicitly and add it to `config.checks`:
