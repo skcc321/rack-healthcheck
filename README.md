@@ -151,8 +151,8 @@ and pool wrappers are not supported. Either form accepts `optional:`, but cannot
 with the other form or with `url:`, `password:`, or other connection options. Without either
 option, the check still opens and closes its own client for each run.
 An invalid combination is reported as `misconfigured` when the check runs. Unlike the other
-`client:` checks, any explicitly present key counts: `client: nil`, `pool: nil`, or `url: nil`
-next to `client:`/`pool:` is also `misconfigured`.
+`client:` checks, any explicitly present key counts: `client: nil` or `pool: nil` is
+`misconfigured`, and so is `url: nil` (or any other connection option) next to `client:`/`pool:`.
 
 All forms run `INFO`, so the Redis user needs permission for that command. Reuse checks an
 existing client path, not whether a separate new connection can authenticate. redis-rb handles
