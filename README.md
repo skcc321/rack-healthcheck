@@ -150,7 +150,9 @@ Rack::Healthcheck::Checks::Redis.new("Cache", { pool: app_redis_pool })
 and pool wrappers are not supported. Either form accepts `optional:`, but cannot be combined
 with the other form or with `url:`, `password:`, or other connection options. Without either
 option, the check still opens and closes its own client for each run.
-An invalid combination is reported as `misconfigured` when the check runs.
+An invalid combination is reported as `misconfigured` when the check runs. Unlike the other
+`client:` checks, any explicitly present key counts: `client: nil`, `pool: nil`, or `url: nil`
+next to `client:`/`pool:` is also `misconfigured`.
 
 All forms run `INFO`, so the Redis user needs permission for that command. Reuse checks an
 existing client path, not whether a separate new connection can authenticate. redis-rb handles
@@ -201,6 +203,20 @@ In either mode, give the client permission to upload and delete objects under `r
 Use a dedicated unversioned probe bucket if possible: a failed delete can leave an object behind, and normal
 deletes in a versioned bucket can leave versions or delete markers. The probe does not delete versions.
 
+#### Reuse an application-owned Elasticsearch client (opt-in)
+
+To check Elasticsearch using the same client as the application, add this check to `config.checks`:
+
+```ruby
+Rack::Healthcheck::Checks::Elasticsearch.new("Search", client: app_elasticsearch_client)
+```
+
+Pass a configured `Elasticsearch::Client`, without `url:` or `options:`. Without `client:` (or with `client: nil`), the existing URL-based check is unchanged. Both modes call `client.cluster.health`; a successful API response counts as up even if the response reports a red cluster. This is not a check of every node or a fresh connection or login test.
+
+An invalid `client:` or a conflicting setting reports `misconfigured` when the check runs. Recognized transport failures use the existing codes; a custom transport may raise errors the check does not recognize. HTTP rejections, including 401 and 403, do not publish a code.
+
+The application owns the supplied client and its transport. Rack Healthcheck does not close, restart, or reconfigure it. Use a client and transport suitable for the check worker threads, create it in the serving process after any fork, and configure finite connection and I/O timeouts and bounded retries in the application. There is no extra probe deadline for a borrowed client. A stuck call blocks later detailed requests in the same process and can tie up server threads. The detailed report omits the client's settings, response body and raw errors; the client's own logging is controlled by the application.
+
 #### Action Cable WebSocket check
 
 Opt in by making `websocket-driver` available in the monitoring process (tested with `0.9.2`;
@@ -229,19 +245,6 @@ This tests **WebSocket connection readiness from the monitoring process**, not *
 readiness**. It does not test channel subscriptions, message delivery, broker availability, or
 cross-process delivery, and does not require Redis. See the [Action Cable guide](https://guides.rubyonrails.org/action_cable_overview.html).
 
-#### Reusing an Elasticsearch client (opt-in)
-
-To check Elasticsearch using the same client as the application, add this check to `config.checks`:
-
-```ruby
-Rack::Healthcheck::Checks::Elasticsearch.new("Search", client: app_elasticsearch_client)
-```
-
-Pass a configured `Elasticsearch::Client`, without `url:` or `options:`. Without `client:` (or with `client: nil`), the existing URL-based check is unchanged. Both modes call `client.cluster.health`; a successful API response counts as up even if the response reports a red cluster. This is not a check of every node or a fresh connection or login test.
-
-An invalid `client:` or a conflicting setting reports `misconfigured` when the check runs. Recognized transport failures use the existing codes; a custom transport may raise errors the check does not recognize. HTTP rejections, including 401 and 403, do not publish a code.
-
-The application owns the supplied client and its transport. Rack Healthcheck does not close, restart, or reconfigure it. Use a client and transport suitable for the check worker threads, create it in the serving process after any fork, and configure finite connection and I/O timeouts and bounded retries in the application. There is no extra probe deadline for a borrowed client. A stuck call blocks later detailed requests in the same process and can tie up server threads. The detailed report omits the client's settings, response body and raw errors; the client's own logging is controlled by the application.
 
 ### Karafka broker metadata (opt-in)
 
