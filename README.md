@@ -131,7 +131,7 @@ Common integrations are:
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts; or an app-owned `client:` or `pool:` |
 | `ActionCable` | `websocket-driver` | Required WebSocket `url`; optional `origin`, `timeout`, and `optional` |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
-| `S3` | `aws-sdk-s3` | Required `bucket`; the check uploads and deletes a probe object |
+| `S3` | `aws-sdk-s3` | Required `bucket`; optional `client` (`Aws::S3::Client`); uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
 
@@ -183,6 +183,23 @@ endpoint unhealthy in that case; use `optional: true` to report pool saturation 
 Configure connection and query timeouts on the application's database or adapter (for PostgreSQL, for example,
 `connect_timeout` and server-side `statement_timeout`). The check does not impose its own deadline.
 Keep using `url:` to probe through an independent connection without using an application pool slot.
+
+#### Use an existing S3 client
+
+```ruby
+Rack::Healthcheck::Checks::S3.new("Object storage", bucket: "health-probes", client: app_s3_client)
+```
+
+Supply the bucket explicitly. With `client:` the check uses the application's `Aws::S3::Client` as configured;
+omitting it (or passing `nil`) keeps the SDK default configuration path. The check never closes or reconfigures
+the client. Create it after fork for use from the check's worker threads, with finite I/O and credential refresh
+timeouts and bounded retries. The check adds no separate deadline; a stuck probe delays later detailed requests.
+Do not pass a client built with `stub_responses: true` or `raise_response_errors: false`: such a client can report
+healthy without storing or deleting anything.
+
+In either mode, give the client permission to upload and delete objects under `rack-healthcheck/` in that bucket.
+Use a dedicated unversioned probe bucket if possible: a failed delete can leave an object behind, and normal
+deletes in a versioned bucket can leave versions or delete markers. The probe does not delete versions.
 
 #### Action Cable WebSocket check
 

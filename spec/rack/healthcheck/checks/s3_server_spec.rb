@@ -37,8 +37,8 @@ describe Rack::Healthcheck::Checks::S3, "against a real server" do
   end
 
   # Runs the whole check and returns what the endpoint publishes.
-  def result_for(bucket_name)
-    check = described_class.new("name", bucket: bucket_name)
+  def result_for(bucket_name, **)
+    check = described_class.new("name", bucket: bucket_name, **)
     check.run
     [check.status, check.public_diagnostics]
   end
@@ -186,6 +186,39 @@ describe Rack::Healthcheck::Checks::S3, "against a real server" do
         expect(error).to be_a(Aws::S3::Errors::InvalidBucketName)
         expect(code_for(error)).to eq(:misconfigured)
         expect(result_for("UPPER_case")).to eq([false, { error_code: :misconfigured }])
+      end
+    end
+
+    context "with an application-owned client" do
+      let(:client) { Aws::S3::Client.new(endpoint: endpoint, credentials: Aws::Credentials.new(access_key, secret_key)) }
+
+      it "does not fall back to valid global credentials when the supplied client is rejected" do
+        configure(endpoint: endpoint, credentials: Aws::Credentials.new(access_key, secret_key))
+        expect(result_for(bucket)).to eq([true, {}])
+        rejected = Aws::S3::Client.new(credentials: Aws::Credentials.new(access_key, "wrong-secret"))
+        expect do
+          rejected.put_object(bucket: bucket, key: "rack-healthcheck/#{SecureRandom.uuid}.txt", body: "")
+        end.to raise_error(Aws::S3::Errors::SignatureDoesNotMatch)
+
+        expect(result_for(bucket, client: rejected)).to eq([false, {}])
+      end
+
+      it "uploads and deletes through the existing client, independently of the global endpoint" do
+        app_client = client
+        configure(s3: { endpoint: "not an HTTP endpoint" })
+        allow(app_client).to receive(:put_object).and_call_original
+        allow(app_client).to receive(:delete_object).and_call_original
+
+        expect(result_for(bucket, client: app_client)).to eq([true, {}])
+
+        key = nil
+        expect(app_client).to have_received(:put_object).once do |params|
+          expect(params.fetch(:bucket)).to eq(bucket)
+          key = params.fetch(:key)
+          expect(key).to start_with("rack-healthcheck/")
+        end
+        expect(app_client.list_objects_v2(bucket: bucket, prefix: key).contents).to be_empty
+        expect(app_client).to have_received(:delete_object).with(hash_including(bucket: bucket, key: key)).once
       end
     end
 
