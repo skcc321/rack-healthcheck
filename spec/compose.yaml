@@ -49,7 +49,7 @@ services:
       start_period: 15s
 
   mongo:
-    image: mongo:8.0@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    image: mongo:9.0@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b
     # Loopback only. The image creates this root user from these variables when the data directory is empty.
     ports:
       - "127.0.0.1:${MONGO_TEST_PORT:-27017}:27017"
@@ -92,7 +92,7 @@ services:
   elasticsearch:
     # Elasticsearch, not OpenSearch: the elasticsearch gem the check uses refuses a server without the
     # X-Elastic-Product header (UnsupportedProductError). The major version matches the gem in the Gemfile.
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.0@sha256:8818ab9af72d7482e38a9d6f0454d5ee667564a25bbdc42360c0f9b8f8f72fc5
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91
     # Loopback only. Single node without security: the specs need a reachable server, not a login.
     ports:
       - "127.0.0.1:${ELASTICSEARCH_TEST_PORT:-9200}:9200"
@@ -113,7 +113,7 @@ services:
 
   minio:
     # RELEASE.2026-11-23T00-10-37Z; the image is only published as :latest, so pin the digest.
-    image: cgr.dev/chainguard/minio:latest@sha256:88e2b464ffd72f2a5eec94afcbeae1d55f4c42b806389955dac1dcaca6dafd86
+    image: cgr.dev/chainguard/minio:latest@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589
     # The API is exposed only on loopback. The console is not published; the login is for tests only.
     ports:
       - "127.0.0.1:${S3_TEST_PORT:-9000}:9000"

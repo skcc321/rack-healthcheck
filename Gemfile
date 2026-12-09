@@ -15,7 +15,7 @@ end
 
 group :test do
   gem "activerecord", "~> 8.1"
-  gem "aws-sdk-s3", "~> 1.246"
+  gem "aws-sdk-s3", "~> 1.247"
   gem "bunny", "~> 3.6"
   gem "connection_pool", "~> 3.0"
   gem "elasticsearch", "~> 9.5"
@@ -30,7 +30,7 @@ group :test do
   gem "rest-client", "~> 2.1"
   gem "rspec", "~> 3.13"
   gem "rspec_junit_formatter", "~> 0.8"
-  gem "sequel", "~> 5.110"
+  gem "sequel", "~> 5.111"
   gem "simplecov", "~> 1.3"
   gem "sqlite3", "~> 2.10"
   gem "timecop", "~> 0.9.11"
