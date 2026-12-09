@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: opt-in Redis client reuse
+
+`Checks::Redis` can run `INFO` through an application-owned redis-rb client (`client:`) or a
+`ConnectionPool` of redis-rb clients (`pool:`). The existing connection options remain supported;
+the check closes only clients it creates.
+
 ### Added: opt-in Action Cable WebSocket check
 
 `Checks::ActionCable` requires a valid WebSocket upgrade and an Action Cable `welcome` message

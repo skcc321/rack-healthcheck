@@ -274,6 +274,7 @@ DEPENDENCIES
   aws-sdk-s3 (~> 1.246)
   bundler (~> 4.0, >= 4.0.24)
   bunny (~> 3.6)
+  connection_pool (~> 3.0)
   elasticsearch (~> 9.5)
   geocoder (~> 1.8)
   mongoid (~> 9.1)

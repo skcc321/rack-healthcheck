@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "connection_pool"
+require "rack/mock"
 require "redis"
 require "securerandom"
 
@@ -53,6 +55,192 @@ describe Rack::Healthcheck::Checks::Redis, "against a real server" do
 
     it "is healthy with the right password and publishes no code" do
       expect(result_for(password: password)).to eq([true, {}])
+    end
+
+    it "borrows a connected Redis client without closing its connection" do
+      shared = client(password: password)
+      id = shared.call("CLIENT", "ID")
+      probe = described_class.new("cache", { client: shared })
+
+      probe.run
+
+      expect([probe.status, probe.public_diagnostics]).to eq([true, {}])
+      expect(shared.call("CLIENT", "ID")).to eq(id)
+    ensure
+      shared&.close
+    end
+
+    it "borrows a Redis client from an application-owned pool" do
+      pool = ConnectionPool.new(size: 1, timeout: 0.2) { client(password: password) }
+      id = pool.with { |redis| redis.call("CLIENT", "ID") }
+      probe = described_class.new("cache", { pool: pool })
+
+      probe.run
+
+      expect([probe.status, probe.public_diagnostics]).to eq([true, {}])
+      expect(Thread.new { pool.with { |redis| redis.call("CLIENT", "ID") } }.value).to eq(id)
+    ensure
+      pool&.shutdown(&:close)
+    end
+
+    %i[client pool].each do |source|
+      it "rejects a pool wrapper passed as #{source} without borrowing from it" do
+        allocated = []
+        wrapper = ConnectionPool::Wrapper.new(size: 1, timeout: 0.2) do
+          client(password: password).tap { |redis| allocated << redis }
+        end
+        probe = described_class.new("cache", { source => wrapper })
+
+        probe.run
+
+        expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
+        expect(allocated).to be_empty
+      ensure
+        wrapper&.pool_shutdown(&:close)
+      end
+    end
+
+    it "rejects a raw RedisClient" do
+      raw = RedisClient.config(url: base_url, password: password, timeout: 1).new_client
+      probe = described_class.new("cache", { client: raw })
+
+      probe.run
+
+      expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
+    ensure
+      raw&.close
+    end
+
+    it "rejects a pool of raw RedisClient connections without keeping the lease" do
+      raw = RedisClient.config(url: base_url, password: password, timeout: 1).new_client
+      pool = ConnectionPool.new(size: 1, timeout: 0.2) { raw }
+      probe = described_class.new("cache", { pool: pool })
+
+      probe.run
+
+      expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
+      expect(Thread.new { pool.with { |connection| connection } }.value).to equal(raw)
+    ensure
+      pool&.shutdown(&:close)
+    end
+
+    %i[client pool].each do |source|
+      it "rejects an explicitly nil #{source}" do
+        probe = described_class.new("cache", { source => nil })
+
+        probe.run
+
+        expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
+      end
+    end
+
+    it "reports a timeout from the borrowed client's own deadline" do
+      shared = client(password: password, timeout: 0.3)
+      shared.ping
+      probe = described_class.new("cache", { client: shared })
+      admin.call("CLIENT", "PAUSE", "1500", "ALL")
+
+      probe.run
+
+      expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :timeout }])
+      admin.ping # wait for the pause to end before exercising the app's client again
+      expect(shared.ping).to eq("PONG")
+    ensure
+      admin.ping
+      shared&.close
+    end
+
+    it "returns a lease after INFO is denied without closing the borrowed connection" do
+      with_user(["-info"]) do |user, user_password|
+        pool = ConnectionPool.new(size: 1, timeout: 0.2) { client(username: user, password: user_password) }
+        id = pool.with { |redis| redis.call("CLIENT", "ID") }
+        probe = described_class.new("cache", { pool: pool })
+
+        probe.run
+
+        expect([probe.status, probe.public_diagnostics]).to eq([false, {}])
+        # Another thread cannot re-enter the original checkout if it was leaked.
+        expect(Thread.new { pool.with { |redis| redis.call("CLIENT", "ID") } }.value).to eq(id)
+      ensure
+        pool&.shutdown(&:close)
+      end
+    end
+
+    it "reports pool exhaustion as timeout even when Redis is reachable" do
+      pool = ConnectionPool.new(size: 1, timeout: 0.05) { client(password: password) }
+      probe = described_class.new("cache", { pool: pool })
+
+      pool.with do |redis|
+        expect(redis.ping).to eq("PONG")
+        worker = Thread.new { probe.run }
+        expect(worker.join(5)).not_to be_nil
+        expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :timeout }])
+      end
+    ensure
+      pool&.shutdown(&:close)
+    end
+
+    it "keeps parallel probes and application commands on the same client from mixing replies" do
+      shared = client(password: password)
+      id = shared.call("CLIENT", "ID")
+      start = Queue.new
+      workers = Array.new(8) do |i|
+        Thread.new do
+          start.pop
+          probe = described_class.new("cache", { client: shared })
+          Array.new(40) do |j|
+            token = "echo-#{i}-#{j}"
+            probe.run
+            [probe.status, shared.echo(token) == token]
+          end
+        end
+      end
+
+      workers.size.times { start << true }
+      expect(workers.flat_map(&:value)).to all(eq([true, true]))
+      expect(shared.call("CLIENT", "ID")).to eq(id)
+    ensure
+      workers&.each(&:join)
+      shared&.close
+    end
+
+    it "keeps borrowed Redis client configuration and errors out of the detailed endpoint" do
+      rejected = "wrong-#{SecureRandom.hex(4)}"
+      shared = client(password: rejected)
+      configuration = Rack::Healthcheck::Configuration.new
+      configuration.basic_auth = { credentials: "monitor:fixture-monitor" }
+      probe = described_class.new("cache", { client: shared })
+      configuration.checks = [probe]
+      allow(Rack::Healthcheck).to receive(:configuration).and_return(configuration)
+      app = Rack::Healthcheck::Middleware.new(->(_env) { [404, {}, []] })
+      basic = ["monitor:fixture-monitor"].pack("m0")
+
+      report = Rack::MockRequest.new(app).get("/healthcheck/complete", "HTTP_AUTHORIZATION" => "Basic #{basic}")
+
+      expect(report.status).to eq(503)
+      expect(probe.details).to include("WRONGPASS")
+      result = JSON.parse(report.body).fetch("checks").first
+      expect(result.keys).to contain_exactly("name", "type", "status", "optional", "time")
+      expect(result).to include("status" => false)
+      expect(report.body).not_to include(rejected, "WRONGPASS", "127.0.0.1")
+    ensure
+      shared&.close
+    end
+
+    [%i[client url], %i[client timeout], %i[pool password], %i[client pool]].each do |first, second|
+      it "rejects combining #{first} and #{second}" do
+        shared = client(password: password)
+        pool = ConnectionPool.new(size: 1, timeout: 0.2) { client(password: password) }
+        selections = { client: shared, pool: pool, url: base_url, timeout: 1, password: password }
+        probe = described_class.new("cache", { first => selections.fetch(first), second => selections.fetch(second) })
+
+        probe.run
+
+        expect([probe.status, probe.public_diagnostics]).to eq([false, { error_code: :misconfigured }])
+      ensure
+        pool&.shutdown(&:close)
+        shared&.close
+      end
     end
 
     it "treats a rejected password as an authentication failure that redis-rb reports as a connection error" do
