@@ -23,7 +23,7 @@ group :test do
   gem "geocoder", "~> 1.8"
   gem "mongoid", "~> 9.1"
   gem "one_signal", "1.2.2"
-  gem "pg", "~> 1.6"
+  gem "pg", "~> 1.7"
   gem "pry", "~> 0.16.1"
   gem "pusher", "~> 2.1"
   gem "redis", "~> 6.1"
