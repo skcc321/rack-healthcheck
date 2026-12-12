@@ -121,6 +121,8 @@ GEM
       uri (>= 0.11.1)
     net-protocol (0.4.0)
       timeout
+    net-smtp (0.5.2)
+      net-protocol
     netrc (0.11.0)
     nokogiri (1.19.7)
       mini_portile2 (~> 2.8.2)
@@ -278,6 +280,7 @@ DEPENDENCIES
   elasticsearch (~> 9.5)
   geocoder (~> 1.8)
   mongoid (~> 9.1)
+  net-smtp (= 0.5.2)
   one_signal (= 1.2.2)
   pg (~> 1.6)
   pry (~> 0.16.1)

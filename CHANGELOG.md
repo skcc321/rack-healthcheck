@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: opt-in SMTP handshake
+
+`Checks::Smtp` opens a fresh unauthenticated SMTP session using `net-smtp` and closes it without
+submitting mail. It supports explicit cleartext, required STARTTLS, and implicit TLS. It checks
+SMTP handshake reachability, not authentication, mailbox availability, or delivery.
+
 ### Added: opt-in ActiveRecord pool selection
 
 `Checks::ActiveRecord` accepts `connection_class:` for an application's abstract model class with an existing

@@ -296,6 +296,40 @@ The check calls [`Karafka::Admin#cluster_info`](https://karafka.io/docs/code/kar
 
 Cluster-wide metadata requests can be expensive on large clusters. Karafka and its driver control retries and timeouts; Rack Healthcheck adds no separate deadline. Failure reports contain the failed check status, not metadata, driver error text or an `error_code`. Configure the application's driver logs separately; those logs are outside the HTTP report.
 
+### SMTP handshake (opt-in)
+
+Add `gem "net-smtp", "0.5.2"` (the tested version) to your application's Gemfile:
+
+```ruby
+require "rack/healthcheck/checks/smtp"
+
+Rack::Healthcheck.configure do |config|
+  smtp = Rack::Healthcheck::Checks::Smtp.new("smtp", {
+    host: "smtp.example.net", port: 587, transport: :starttls,
+    helo: "app.example.net", optional: true
+  })
+  config.checks += [smtp]
+end
+```
+
+Set `host`, `port`, and `transport` explicitly. `:starttls` requires the TLS upgrade, `:tls` starts
+with TLS, and `:plain` deliberately uses cleartext without upgrading. Both TLS modes verify the
+server certificate and hostname with the Ruby/OpenSSL trust configuration. `helo` is optional and
+defaults to `localhost`.
+
+The check uses a fresh `Net::SMTP` session and closes it with `QUIT`. Success means that the client
+accepted the greeting and `EHLO` (or its native `HELO` fallback), negotiated TLS when configured, and
+completed `QUIT`. It is not a strict validator of SMTP reply framing. The check never authenticates,
+looks up mailboxes, submits a message, or touches the application's mail client. A healthy check does
+not establish that the app can authenticate, that the relay will accept mail, or that delivery works.
+
+The client uses five-second open and per-read timeouts, with a ten-second session deadline including
+`QUIT`. This does not impose a reply-size limit; probe only trusted, operator-configured endpoints.
+Invalid check options and a missing `net-smtp` report `misconfigured`; a refused connection reports
+`connection_error`; a read or session timeout with `transport: :plain` reports `timeout`. Other
+failures are unhealthy without a public code or raw error/reply text. This is separate from the
+Mailgunner HTTP check.
+
 ## Endpoints
 
 The default mount path exposes two exact routes:
