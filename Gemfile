@@ -18,7 +18,7 @@ group :test do
   gem "aws-sdk-s3", "~> 1.247"
   gem "bunny", "~> 3.6"
   gem "connection_pool", "~> 3.0"
-  gem "elasticsearch", "~> 9.5"
+  gem "elasticsearch", "~> 9.6"
   gem "FlightXML2RESTDriver", "~> 0.1.6"
   gem "geocoder", "~> 1.8"
   gem "mongoid", "~> 9.1"
