@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added: opt-in Memcached check
+
+`Checks::Memcached` uses a dedicated Dalli client to verify a version reply from every explicitly configured
+TCP endpoint. A partial outage fails the check. Dalli is loaded only when the check runs.
+
 ### Added: opt-in ActiveRecord pool selection
 
 `Checks::ActiveRecord` accepts `connection_class:` for an application's abstract model class with an existing

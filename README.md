@@ -129,11 +129,34 @@ Common integrations are:
 | `RabbitMQ` | `bunny` | Bunny connection options such as `hosts`, `port`, `user`, and `pass` |
 | `Elasticsearch` | `elasticsearch` | Connection `url` or an existing `Elasticsearch::Client` via `client:` |
 | `Redis` | `redis` | Redis connection options such as `url`, `password`, and timeouts; or an app-owned `client:` or `pool:` |
+| `Memcached` | `dalli` (tested with 5.5.0) | Required `servers:` list of distinct TCP `host:port` endpoints; optional `optional:` |
 | `ActionCable` | `websocket-driver` | Required WebSocket `url`; optional `origin`, `timeout`, and `optional` |
 | `HTTPRequest` | Ruby standard library | Required `url`, `service_type`, and `expected_result` string or regular expression |
 | `S3` | `aws-sdk-s3` | Required `bucket`; optional `client` (`Aws::S3::Client`); uploads and deletes a probe object |
 
 Valid HTTP request service types are `CACHE`, `EXTERNAL_SERVICE`, `INTERNAL_SERVICE`, `STORAGE`, `MESSAGING`, `DATABASE`, and `FILE`, available as constants under `Rack::Healthcheck::Type`.
+
+#### Check explicit Memcached endpoints
+
+Add `gem "dalli", "5.5.0"` to the application's Gemfile and add the check to `config.checks`:
+
+```ruby
+Rack::Healthcheck::Checks::Memcached.new("Cache", servers: %w[cache-a.example:11211 cache-b.example:11211])
+```
+
+Use one or more distinct `host:port` strings (DNS name or IPv4 address, port without leading zeroes).
+List each node once: the check compares endpoint strings, not physical nodes behind DNS aliases or proxies.
+The check opens and closes its own Dalli client on each detailed probe. It never uses the application's cache
+client, auto-discovers servers, or reads `MEMCACHE_SERVERS`. TLS, IPv6, Unix sockets and weighted entries are
+not supported by this check. It runs `version`, not a cache read or write, and requires a valid version from
+every listed endpoint. A surviving node cannot make a partially unavailable cache pass. Set `optional: true`
+if a failed cache should not fail the overall report.
+
+Dalli applies a one-second I/O deadline to the `version` operation across the configured endpoints, not to
+client setup, cleanup, or the Rack request. An explicit Dalli deadline failure reports `timeout`; invalid check
+configuration or a missing gem reports `misconfigured`. An incomplete reply or an unclassified client failure
+is unhealthy without a code. The report does not include endpoints, versions or SDK messages. Dalli's own process
+logger remains under application control and can log endpoints.
 
 #### Reuse an application-owned ActiveRecord pool
 
