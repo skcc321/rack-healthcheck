@@ -3,6 +3,7 @@
 require "spec_helper"
 require "rack/healthcheck/type"
 require "geocoder"
+require_relative "../../../support/geocoder_loopback"
 require "logger"
 require "socket"
 require "webrick"
@@ -11,6 +12,7 @@ describe Rack::Healthcheck::Checks::Geocoder do
   let(:servers) { [] }
   let(:hits) { Hash.new(0) }
   let(:config) { { lookup: :nominatim } }
+  include_context "with plain-HTTP Geocoder loopback"
   let(:geocoder_check) { described_class.new("name", config) }
 
   # A throwaway local API. mode: :ok, :hang, or an integer HTTP status.
