@@ -11,13 +11,14 @@ Rack middleware that exposes lightweight health endpoints and detailed dependenc
 ## Requirements
 
 - Ruby 3.4.12 or newer.
+- Rack 2.2.26 or later in the 2.2 series, or Rack 3.2 or later in the 3.x series. CI runs the core middleware specs against Rack 2.2.26 and Rack 3.2. The gem's dependency range also permits Rack 3.0 and 3.1, but those series are not supported or tested. Keep Rack on a patched release in your application's lockfile.
 - Add and load the client gems for the checks you configure. They are not runtime dependencies of `rack-healthcheck`.
 
 A built-in check that raises an error reports `status: false`. Its Ruby check object still exposes its local `details`; the HTTP response does not expose the error text.
 
 ## Installation
 
-This README describes `master`, which requires Rack 3.2 or later in the Rack 3 series. Install from GitHub by adding this to your application's `Gemfile`:
+This README describes `master`. Install from GitHub by adding this to your application's `Gemfile`:
 
 ```ruby
 gem "rack-healthcheck", github: "skcc321/rack-healthcheck", branch: "master"
