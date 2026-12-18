@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: Rack 2.2.26 compatibility
+
+Apps on Rack 2.2.26 or later in the 2.2 series can install `rack-healthcheck` without upgrading to Rack 3.
+Rack 3.2+ support and the Ruby 3.4.12 minimum are unchanged. The gemspec also permits Rack 3.0 and 3.1,
+but those series are not supported or tested.
+
 ### Added: opt-in ActiveRecord pool selection
 
 `Checks::ActiveRecord` accepts `connection_class:` for an application's abstract model class with an existing

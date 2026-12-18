@@ -131,6 +131,15 @@ jobs:
         if: matrix.primary
         timeout-minutes: 10
         run: bundle exec rspec spec/integration/http_smoke_examples.rb
+      - name: Check Rack 2.2.26 compatibility
+        if: matrix.primary
+        timeout-minutes: 5
+        env:
+          BUNDLE_GEMFILE: spec/dummy/rack_2/Gemfile
+          BUNDLE_FROZEN: 'true'
+        run: |
+          bundle install
+          bundle exec rspec spec/rack/healthcheck/{rack_contract,detailed_access,middleware_mount,middleware}_spec.rb
       - name: Run RuboCop
         if: matrix.primary
         run: bundle exec rubocop -D
