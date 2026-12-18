@@ -92,7 +92,7 @@ services:
   elasticsearch:
     # Elasticsearch, not OpenSearch: the elasticsearch gem the check uses refuses a server without the
     # X-Elastic-Product header (UnsupportedProductError). The major version matches the gem in the Gemfile.
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0@sha256:af6b869f3145a0f58406a780a6a212e50f54ab52f7eee94b402790d45858cb17
     # Loopback only. Single node without security: the specs need a reachable server, not a login.
     ports:
       - "127.0.0.1:${ELASTICSEARCH_TEST_PORT:-9200}:9200"
@@ -113,7 +113,7 @@ services:
 
   minio:
     # RELEASE.2026-11-23T00-10-37Z; the image is only published as :latest, so pin the digest.
-    image: cgr.dev/chainguard/minio:latest@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589
+    image: cgr.dev/chainguard/minio:latest@sha256:2ef0154c31a4a98c80a338a39776e8797c13068bcfd9313fa77b8de95584fae5
     # The API is exposed only on loopback. The console is not published; the login is for tests only.
     ports:
       - "127.0.0.1:${S3_TEST_PORT:-9000}:9000"
